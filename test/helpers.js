@@ -3,8 +3,9 @@
  * with minimal DOM stubs, so the pure logic (the lattice generator plus
  * script.js's DOM-free helpers) can be unit-tested in Node.
  *
- * definitions.js (5.4 MB) is intentionally NOT loaded — it is only referenced
- * inside generate(), which these tests never invoke.
+ * The clue chunks (chunks/def-<letter>.js, ~5.4 MB total) are intentionally
+ * NOT loaded — they are only referenced inside generate(), which these tests
+ * never invoke.
  */
 const fs = require("fs");
 const path = require("path");
@@ -74,7 +75,7 @@ function loadSite(files) {
   sandbox.window = sandbox;
   sandbox.self = sandbox;
   sandbox.globalThis = sandbox;
-  // window-level events (script.js prefetches definitions.js on "load").
+  // window-level event stubs (defensive; script.js may attach listeners).
   sandbox.addEventListener = () => {};
   sandbox.removeEventListener = () => {};
   sandbox.dispatchEvent = () => true;

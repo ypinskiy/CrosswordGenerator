@@ -3,10 +3,21 @@ const fs = require("fs");
 const path = require("path");
 const ROOT = path.join(__dirname, ".."); // site files live in the project root
 
-const load = f => new Function(fs.readFileSync(f, "utf8") + "\n;return {D:typeof DICTIONARY_WORDS!=='undefined'?DICTIONARY_WORDS:null,X:typeof DICTIONARY_DEFINITIONS!=='undefined'?DICTIONARY_DEFINITIONS:null};")();
+const load = f => new Function(fs.readFileSync(f, "utf8") + "\n;return {D:typeof DICTIONARY_WORDS!=='undefined'?DICTIONARY_WORDS:null};")();
 const d = load(path.join(ROOT, "dictionary.js"));
-const x = load(path.join(ROOT, "definitions.js"));
-const WORDS = d.D, DEFS = x.X;
+const WORDS = d.D;
+
+// Merge the per-first-letter clue chunks (chunks/def-<letter>.js) into one map.
+const DEFS = {};
+const chunksDir = path.join(ROOT, "chunks");
+for (const f of fs.readdirSync(chunksDir).filter(f => /^def-[a-z]\.js$/.test(f)).sort()) {
+  // Each chunk assigns to globalThis.CW_DEF_CHUNKS; pass a fake globalThis so
+  // nothing touches the real process global.
+  const scope = {};
+  new Function("globalThis", fs.readFileSync(path.join(chunksDir, f), "utf8"))(scope);
+  // CW_DEF_CHUNKS is { <letter>: {word: gloss} } — flatten every letter's map.
+  for (const letterMap of Object.values(scope.CW_DEF_CHUNKS || {})) Object.assign(DEFS, letterMap);
+}
 console.log("Dictionary words:", WORDS.length);
 console.log("Definition entries:", Object.keys(DEFS).length);
 

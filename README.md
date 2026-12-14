@@ -32,7 +32,8 @@ The project root holds only what the site loads; all tooling lives in `build/`.
 
 ```
 index.html  style.css  script.js  lattice.js  worker-lattice.js   # site source
-dictionary.js  definitions.js  abbreviations.js  difficulty.js    # generated data
+dictionary.js  abbreviations.js  difficulty.js                    # generated data
+chunks/def-<letter>.js                                            # generated clues (lazy-loaded)
 worker-bundle.js                                                  # generated worker
 build/          offline build tooling + WordNet inputs (data gitignored)
 test/           node:test unit suite
@@ -46,7 +47,7 @@ package.json    npm scripts
 | `worker-lattice.js` | Runs the fill off the main thread (HTTP) |
 | `worker-bundle.js` | Blob-worker fallback source (generated) for `file://` |
 | `dictionary.js` | `DICTIONARY_WORDS`, families, preferred subset (generated) |
-| `definitions.js` | Word → gloss clues, ~5 MB; lazy-loaded on demand (generated) |
+| `chunks/def-<letter>.js` | Word → gloss clues, split by first letter; only the letters a puzzle uses are loaded on demand (generated) |
 | `abbreviations.js` | Words tagged `abbr.` (generated) |
 | `difficulty.js` | Easy/Hard word pools (generated) |
 
@@ -82,7 +83,7 @@ Other flags: `--dry` (stats only, writes nothing), `--force`. You can also set
 `WN_CSV_DIR` instead of passing `--wn`. Download WordNet 3.0 from
 <https://wordnetcode.princeton.edu/3.0/WordNet-3.0.tar.gz>.
 
-The build writes `dictionary.js`, `definitions.js`, `abbreviations.js`, and
+The build writes `dictionary.js`, `chunks/`, `abbreviations.js`, and
 `difficulty.js` to the project root. Re-run `npm run verify` afterwards.
 
 ### After editing `lattice.js`
@@ -95,7 +96,7 @@ changes: `npm run bundle`.
 `npm test` runs the suite in `test/`. It loads the site's browser JavaScript into
 an isolated VM with DOM stubs (`test/helpers.js`), so the pure logic — the lattice
 generator and `script.js`'s DOM-free helpers — is unit-testable in Node without a
-browser. `definitions.js` is deliberately not loaded (only the generate path uses
-it).
+browser. The clue chunks under `chunks/` are deliberately not loaded (only the
+generate path uses them).
 
 To run a single file: `node --test test/lattice.test.js`.

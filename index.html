@@ -58,8 +58,8 @@
 
 <div id="printView"></div>
 
-  <!-- definitions.js (~5.5 MB of embedded clues) is lazy-loaded by script.js
-       when first needed (prefetched on idle) so it doesn't block page load. -->
+  <!-- Clue definitions live in chunks/def-<letter>.js (~5.4 MB total),
+       loaded on demand by script.js for just the letters a puzzle uses. -->
   <script src="dictionary.js"></script>
   <script src="abbreviations.js"></script>
   <script src="difficulty.js"></script>
