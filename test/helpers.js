@@ -74,6 +74,10 @@ function loadSite(files) {
   sandbox.window = sandbox;
   sandbox.self = sandbox;
   sandbox.globalThis = sandbox;
+  // window-level events (script.js prefetches definitions.js on "load").
+  sandbox.addEventListener = () => {};
+  sandbox.removeEventListener = () => {};
+  sandbox.dispatchEvent = () => true;
   vm.createContext(sandbox);
 
   for (const f of (files || DEFAULT_FILES)) {

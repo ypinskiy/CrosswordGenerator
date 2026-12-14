@@ -8,10 +8,9 @@ dictionary** derived from WordNet 3.0. Every word carries a real, **leak-free**
 definition embedded in the page, so puzzle generation makes **zero network
 calls**.
 
-> The original greedy word-placement builder (v1) is retained in `script.js` as
-> a console-only debugging tool (`window.crossword`). The UI uses the lattice
-> generator exclusively. See **History** at the end; the full development log is
-> in `TODO.md`.
+> The original greedy word-placement builder (v1) has been removed. The app uses
+> the lattice generator exclusively. See **History** at the end; the full
+> development log is in `TODO.md`.
 
 ## At a glance
 
@@ -48,8 +47,9 @@ calls**.
 - **`dictionary.js`** — `DICTIONARY_WORDS` (76,974), `DICTIONARY_FAMILIES`
   (9,541 word→lemma), `DICTIONARY_PREFERRED` (24,276). Generated.
 - **`definitions.js`** — `DICTIONARY_DEFINITIONS` (word → gloss; 76,974 entries,
-  ~5.3 MB). Generated; loaded synchronously so clue lookup is instant and
-  offline.
+  ~5.3 MB). Generated; **lazy-loaded** by `script.js` (`loadDefinitions()` —
+  prefetched on idle after page load) so its parse cost stays off the critical
+  path. Clue lookup remains instant and offline once loaded.
 - **`abbreviations.js`** — `DICTIONARY_ABBREVIATIONS` (394 words whose WordNet
   gloss is an ALL-CAPS acronym sense). Drives the `abbr.` clue tag. Generated.
 - **`difficulty.js`** — `DICTIONARY_EASY` (24,218 common words) and
@@ -68,8 +68,8 @@ calls**.
 - **`script.js`** — app logic: settings (grid size, build timeout, difficulty) →
   `generate()` → difficulty word pool → worker → numbering → embedded
   definitions → clue tags → render → `validatePuzzle()`. Logs lattice build
-  progress to the console. Also retains the v1 greedy builder and tuning object
-  for console debugging.
+  progress to the console and lazy-loads `definitions.js` via
+  `loadDefinitions()`.
 - **`index.html` / `style.css`** — UI and print styles.
 
 ### Offline build pipeline (Node)
@@ -97,8 +97,9 @@ root holds only the files the site loads. Run these from the project root.
 - **`wn-test/`** — WordNet CSV fallback data (noun/verb/adj/adv.csv) for builds
   without the raw distribution.
 - **Legacy/tools**: `fetch-definitions.js` + `definitions-cache.json` (an older
-  dictionaryapi.dev fetch job, superseded by the WordNet build); `bench-tuning.js`
-  (v1 tuning benchmark); `parse-svg.js` (reference-SVG analysis).
+  dictionaryapi.dev fetch job, superseded by the WordNet build); `parse-svg.js`
+  (reference-SVG analysis). (`bench-tuning.js`, the v1 tuning benchmark, was
+  removed along with the v1 builder.)
 
 ## Dictionary & clues
 
@@ -170,7 +171,7 @@ leaks.
 1. The user picks a grid size, difficulty, and build timeout, then clicks
    **Generate**.
 2. `script.js` selects the difficulty word pool, then `buildLatticeAsync` runs
-   `Lattice.buildPuzzle(size, { timeBudgetMs, preferred, families, exclude })`
+   `Lattice.buildPuzzle(size, { timeBudgetMs, preferred, families })`
    off the main thread, trying three strategies in order: the file-based
    `worker-lattice.js` (HTTP), a self-contained Blob worker from
    `worker-bundle.js` (works over `file://`), and a synchronous build only as a
@@ -213,8 +214,10 @@ connected, minimum entry length 3.
 - **13×13 reliability**: the weakest size (high run-to-run variance even with
   76,974 words). Pattern-level repair heuristics or size-specific tuning would
   help.
-- **`definitions.js` size**: ~5.3 MB (76,974 glosses) is parsed on page load.
-  Trimming gloss length or lazy-loading definitions would reduce the initial cost.
+- **`definitions.js` size**: ~5.3 MB (76,974 glosses) is now lazy-loaded (off the
+  page-load critical path), but the first puzzle still parses the whole file.
+  Only ~40–77 glosses are used per puzzle — a slimmer payload (e.g. a chunked
+  per-letter lookup file) would shrink the fetch/parse further.
 - **17×17 / 21×21 grids**: require 16–21-letter entries (rare), or a
   `designGrid` constraint that avoids runs longer than the dictionary maximum.
 - **Themed entries**: seed the fill with a themed word list (force-place themed

@@ -147,16 +147,6 @@ test("buildPuzzle: toPuzzle output has the app's puzzle shape", () => {
   }
 });
 
-test("buildPuzzle: excluded words are never placed", () => {
-  const words = evalIn(site, "DICTIONARY_WORDS");
-  // Exclude a very common word and confirm it never shows up in a filled puzzle.
-  const exclude = new Set(["the", "and", "cat", "dog", "run"]);
-  const res = L.buildPuzzle(11, { timeBudgetMs: 10000, rng: mulberry32(5), dictionary: words, exclude });
-  if (!res.puzzle) return; // budget-limited; nothing to assert
-  const placedLower = res.puzzle.placed.map((p) => p.text.toLowerCase());
-  for (const bad of exclude) assert.ok(!placedLower.includes(bad), "excluded word placed: " + bad);
-});
-
 test("buildPuzzle: returns a null puzzle when it cannot fill within the budget", () => {
   const words = evalIn(site, "DICTIONARY_WORDS");
   const res = L.buildPuzzle(15, { timeBudgetMs: 1, maxPatterns: 1, dictionary: words });

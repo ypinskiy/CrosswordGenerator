@@ -7,9 +7,6 @@ importScripts("dictionary.js", "lattice.js");
 self.onmessage = function (e) {
   const size = e.data.size;
   const budgetMs = e.data.budgetMs;
-  // exclude: array of lowercase words known to have no usable clue — the fill
-  // skips them so every placed word gets a real definition.
-  const exclude = new Set(e.data.exclude || []);
   try {
     const families = (typeof DICTIONARY_FAMILIES !== "undefined" && DICTIONARY_FAMILIES) || null;
     const preferred = (typeof DICTIONARY_PREFERRED !== "undefined" && DICTIONARY_PREFERRED) || null;
@@ -20,7 +17,7 @@ self.onmessage = function (e) {
     // Forward lattice progress to the main thread so the console shows where a
     // long fill is spending time (and whether it is stuck) instead of going dark.
     const res = Lattice.buildPuzzle(size, {
-      timeBudgetMs: budgetMs, exclude: exclude, families: families, preferred: preferred,
+      timeBudgetMs: budgetMs, families: families, preferred: preferred,
       dictionary: dictionary,
       onProgress: (p) => self.postMessage({ type: "progress", p: p }),
     });

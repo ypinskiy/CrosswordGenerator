@@ -46,7 +46,7 @@ package.json    npm scripts
 | `worker-lattice.js` | Runs the fill off the main thread (HTTP) |
 | `worker-bundle.js` | Blob-worker fallback source (generated) for `file://` |
 | `dictionary.js` | `DICTIONARY_WORDS`, families, preferred subset (generated) |
-| `definitions.js` | Word → gloss clues, ~5 MB (generated) |
+| `definitions.js` | Word → gloss clues, ~5 MB; lazy-loaded on demand (generated) |
 | `abbreviations.js` | Words tagged `abbr.` (generated) |
 | `difficulty.js` | Easy/Hard word pools (generated) |
 

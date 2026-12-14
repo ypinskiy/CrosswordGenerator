@@ -170,12 +170,9 @@
     });
 
     // Dictionary grouped by length; shuffled once per fill for diversity.
-    // opts.exclude (Set of lowercase words) skips words known to be uncluable.
     const byLen = new Map();
-    const exclude = opts.exclude || null;
     for (const w of words) {
       if (w.length > size) continue;
-      if (exclude && exclude.has(w.toLowerCase())) continue;
       if (!byLen.has(w.length)) byLen.set(w.length, []);
       byLen.get(w.length).push(w);
     }
@@ -355,7 +352,7 @@
       let patternExhausted = false;
       for (let a = 0; a < attemptsPerPattern && !patternExhausted; a++) {
         if (Date.now() - t0 >= totalBudget) break;
-        const res = fillGrid(grid, size, dict, rng, { timeBudgetMs: attemptMs, nodeBudget: nodeCap, exclude: opts.exclude, preferred: opts.preferred, families: opts.families });
+        const res = fillGrid(grid, size, dict, rng, { timeBudgetMs: attemptMs, nodeBudget: nodeCap, preferred: opts.preferred, families: opts.families });
         attempts++; totalNodes += res.nodes;
         if (res.filled) {
           emit("solved", { nodes: totalNodes });

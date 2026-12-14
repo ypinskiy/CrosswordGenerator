@@ -32,7 +32,6 @@ const BOOTSTRAP = [
   "  try {",
   "    var res = Lattice.buildPuzzle(d.size, {",
   "      timeBudgetMs: d.budgetMs,",
-  "      exclude: d.exclude ? new Set(d.exclude) : undefined,",
   "      families: d.families || null,",
   "      preferred: d.preferred || null,",
   "      dictionary: d.words || null,",

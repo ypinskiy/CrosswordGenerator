@@ -1,280 +1,6 @@
 "use strict";
 /* ============================ PURE LOGIC (DOM-free, testable) ============================ */
 
-const FALLBACK_WORDS = [
-  "apple","bridge","candle","dragon","eagle","flower","garden","hammer",
-  "island","jungle","kettle","ladder","market","needle","ocean","pencil",
-  "quartz","ribbon","silver","tunnel","umbrella","valley","window","xylophone",
-  "yellow","zebra","anchor","basket","cloud","desert","engine","forest",
-  "guitar","helmet","ivory","jacket","kernel","lemon","marble","notebook",
-  "orchard","pepper","rocket","saddle","timber","violet","walnut","zephyr",
-  "compass","lantern","meadow","pigeon","thistle","whisper","cricket","harbor",
-  "autumn","breeze","canyon","dolphin","ember","falcon","glacier","harvest",
-  "igloo","jasmine","koala","lavender","maple","nectar","opal","pebble",
-  "quail","rainbow","sandals","thunder","village","willow","yonder","acorn",
-  "beaver","cobweb","dazzle","elbow","feather","garlic","hollow","ingot",
-  "journal","kindle","lobster","magnet","napkin","oyster","parrot","puzzle",
-  "quiver","radius","shovel","temple","urchin","velvet","walrus","yacht",
-  "blossom","cactus","daisy","estuary","fossil","granite","husky","indigo",
-  "juniper","kitten","lotus","mossy","nutmeg","oatmeal","petal","quiche",
-  "ranger","trout","velour","waffle","yogurt","brazier","citrus","dapple",
-  "enchanted","fennel","gazelle","hedgehog","imitate","javelin","kestrel",
-  "lagoon","marmot","nomad","osprey","puffin","quarry","raccoon","sable",
-  "truffle","turnstile","algae","bonnet","coral","dune","fjord","grotto",
-  "heather","icicle","jigsaw","knoll","lilac","mineral","noodle","oasis",
-  "prairie","quilt","rustic","stallion","trellis","xenon","yearn","zinnia",
-  "amber","basil","copper","dapper","elixir","fiddle","grove","harp"
-];
-
-// Tunable algorithm parameters. Exposed on window.crossword.tuning for console
-// debugging: change any value, then call crossword.rebuild() to re-run placement
-// on the already-fetched word pool (no network needed).
-const TUNING = {
-  crossingWeight: 60,      // score awarded per intersection with an existing word
-  jitter: 6,               // random score noise, adds variety between layouts
-  compactWeight: 2,        // pull toward the cluster centroid, per unit distance
-                           //   (higher = tighter grid; swept 0.3-8, ~2-4 is best)
-  retryPasses: 5,          // extra placement passes for words that failed initially
-  candidateMultiplier: 3,  // candidate words fetched per requested word
-  attempts: 0,             // layout attempts (0 = auto: 3 for >40 words, else 5)
-  timeBudgetMs: 0,         // candidate-layout time budget in ms (0 = attempts only).
-                           //   Generation keeps trying layouts until the budget runs out
-                           //   and picks the best-scoring grid.
-  letterWeight: 2,         // score per point of English letter frequency in a candidate
-                           //   word (0-13 per letter); favors common letters and clean
-                           //   crossings over awkward letter combinations
-};
-
-// Approximate English letter frequencies (percent of typical text), used to
-// favor words built from common letters. Missing letters score ~0.
-const LETTER_FREQ = {
-  e: 12.7, t: 9.1, a: 8.2, o: 7.5, i: 7.0, n: 6.7, s: 6.3, h: 6.1, r: 6.0,
-  d: 4.3, l: 4.0, c: 2.8, u: 2.8, m: 2.4, w: 2.4, f: 2.2, g: 2.0, y: 2.0,
-  p: 1.9, b: 1.5, v: 1.0, k: 0.8, x: 0.15, j: 0.15, q: 0.1, z: 0.07,
-};
-
-// Parse raw API responses into {text, len} word objects, filtered + deduped.
-function parseWords(rawWords, minLen, maxLen) {
-  const seen = new Set();
-  const out = [];
-  for (const w of rawWords) {
-    const text = String(w.word || w).toLowerCase().replace(/[^a-z]/g, "");
-    if (!text || text.length < minLen || text.length > maxLen) continue;
-    if (seen.has(text)) continue;
-    seen.add(text);
-    out.push({ text, len: text.length });
-  }
-  return out;
-}
-
-// Core crossword builder. words: [{text,len}], cap = max words to place (0/undefined = all).
-// Returns {cells, placed, skipped, width, height, minX, minY}.
-function buildPuzzle(words, rng, cap, opts) {
-  rng = rng || Math.random;
-  opts = Object.assign({}, TUNING, opts || {});
-  const cells = new Map();           // "x,y" -> {letter, across:[], down:[]}
-  const placed = [];                 // {text, x, y, dir}
-  const skipped = [];
-  const key = (x, y) => x + "," + y;
-  const DIRS = { A: [1, 0], D: [0, 1] };
-  const centroid = { x: 0, y: 0, n: 0 }; // running center of mass of placed words
-  // Indexes for fast candidate generation (pruning data structures, in the
-  // spirit of tries/DAWGs): letter -> cells holding it, and a flat coordinate
-  // list so adjacency scans avoid re-parsing map keys.
-  const byLetter = new Map(); // letter -> [{x, y, dir}]
-  const coords = [];          // [x, y] for every filled cell
-
-  function evaluate(text, x, y, dir) {
-    const [dx, dy] = DIRS[dir];
-    // Cells immediately before start / after end must be empty (no accidental extension).
-    if (cells.has(key(x - dx, y - dy))) return null;
-    if (cells.has(key(x + dx * text.length, y + dy * text.length))) return null;
-    let crossings = 0;
-    for (let i = 0; i < text.length; i++) {
-      const cx = x + dx * i, cy = y + dy * i;
-      const c = cells.get(key(cx, cy));
-      if (c) {
-        if (c.letter !== text[i]) return null;
-        // Crossings must be with perpendicular words only: a cell already
-        // belonging to a word in THIS word's direction would fuse the two
-        // words into one collinear run and orphan the overlapped word's clue.
-        if ((dir === "A" ? c.across : c.down).length) return null;
-        crossings++;
-      } else {
-        // VALIDITY RULE: every maximal run of 2+ letters must be a clued word.
-        // A new cell with a filled PERPENDICULAR neighbour would create a run
-        // that is not a placed word — a ghost run with no clue. Forbid it.
-        // (Parallel neighbours are already excluded by the head/tail clearance
-        // above plus the collinear-overlap ban in the crossing branch.)
-        if (dir === "A") {
-          if (cells.has(key(cx, cy - 1)) || cells.has(key(cx, cy + 1))) return null;
-        } else {
-          if (cells.has(key(cx - 1, cy)) || cells.has(key(cx + 1, cy))) return null;
-        }
-      }
-    }
-    return { crossings };
-  }
-
-  function commit(text, x, y, dir) {
-    const [dx, dy] = DIRS[dir];
-    centroid.x += x + dx * (text.length - 1) / 2;
-    centroid.y += y + dy * (text.length - 1) / 2;
-    centroid.n++;
-    for (let i = 0; i < text.length; i++) {
-      const cx = x + dx * i, cy = y + dy * i;
-      const k = key(cx, cy);
-      let c = cells.get(k);
-      if (!c) { c = { letter: text[i], across: [], down: [] }; cells.set(k, c); coords.push([cx, cy]); }
-      c[dir === "A" ? "across" : "down"].push(placed.length);
-      let spots = byLetter.get(text[i]);
-      if (!spots) { spots = []; byLetter.set(text[i], spots); }
-      spots.push({ x: cx, y: cy, dir });
-    }
-    placed.push({ text, x, y, dir });
-  }
-
-  // Longest first; within a length group, bias toward common-letter words
-  // (favored by the placement scorer) while keeping randomness so different
-  // attempts explore different word sets.
-  const letterSum = (t) => { let s = 0; for (const ch of t) s += LETTER_FREQ[ch] || 0; return s; };
-  const noisy = words.map(w => ({ w, key: letterSum(w.text) + rng() * 6 }));
-  noisy.sort((a, b) => b.w.len - a.w.len || b.key - a.key);
-  const sorted = noisy.map(n => n.w);
-
-  function tryPlace(w) {
-    if (cap && placed.length >= cap) return false;
-    if (placed.length === 0) { commit(w.text, 0, 0, "A"); return true; }
-    // Find best placement: try every letter of the word against every matching placed cell.
-    let best = null;
-    const consider = (x, y, dir) => {
-      const ev = evaluate(w.text, x, y, dir);
-      if (ev === null) return;
-      // Every word must cross the existing structure at matching letters.
-      if (ev.crossings === 0) return;
-      // Prefer multi-crossings strongly, then pull new words toward the existing
-      // cluster. The compactness pull keeps the grid tight, reduces blank space,
-      // and makes parallel words share crossings with the same neighbors.
-      const [ddx2, ddy2] = DIRS[dir];
-      const ccx = centroid.n ? centroid.x / centroid.n : x;
-      const ccy = centroid.n ? centroid.y / centroid.n : y;
-      const cx = x + ddx2 * (w.text.length - 1) / 2;
-      const cy = y + ddy2 * (w.text.length - 1) / 2;
-      const dist = centroid.n ? Math.hypot(cx - ccx, cy - ccy) : 0;
-      const score = ev.crossings * opts.crossingWeight + rng() * opts.jitter - dist * opts.compactWeight;
-      if (!best || score > best.score) best = { x, y, dir, score };
-    };
-    // Crossing candidates via the letter index: for each letter of the word,
-    // look up every filled cell holding that letter and align the word
-    // perpendicularly over it. O(word length × occurrences) instead of
-    // O(placed words × length²).
-    for (let j = 0; j < w.text.length; j++) {
-      const spots = byLetter.get(w.text[j]);
-      if (!spots) continue;
-      for (const s of spots) {
-        const dir = s.dir === "A" ? "D" : "A"; // cross perpendicularly
-        const [ddx, ddy] = DIRS[dir];
-        consider(s.x - ddx * j, s.y - ddy * j, dir);
-      }
-    }
-    if (best) { commit(w.text, best.x, best.y, best.dir); return true; }
-    return false;
-  }
-
-  cap = cap || 0;
-  let pending = [];
-  for (const w of sorted) {
-    if (cap && placed.length >= cap) break; // not attempted — not "skipped"
-    if (!tryPlace(w)) pending.push(w);
-  }
-  // Retry passes: as the grid fills differently each time, more slots open up.
-  for (let pass = 0; pass < opts.retryPasses && pending.length; pass++) {
-    const stillPending = [];
-    for (const w of pending) {
-      if (!tryPlace(w)) stillPending.push(w);
-    }
-    if (stillPending.length === pending.length) break; // no progress
-    pending = stillPending;
-  }
-  // Note: post-failure "substitution" (swapping a blocked word for another
-  // pool word) was evaluated and removed as dead code: every same-length
-  // alternative is already attempted by the main pass and retry passes on
-  // this exact grid, so re-trying it here cannot change the outcome. Greedy
-  // dead-ends are instead mitigated by the retry passes, the multi-attempt
-  // best-of-N search, and the candidate scoring.
-  for (const w of pending) skipped.push(w.text);
-
-  // Normalize coordinates so the grid starts at 0,0.
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  for (const k of cells.keys()) {
-    const [x, y] = k.split(",").map(Number);
-    minX = Math.min(minX, x); minY = Math.min(minY, y);
-    maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
-  }
-  const normCells = new Map();
-  for (const [k, v] of cells) {
-    const [x, y] = k.split(",").map(Number);
-    normCells.set((x - minX) + "," + (y - minY), v);
-  }
-  for (const p of placed) { p.x -= minX; p.y -= minY; }
-
-  return {
-    cells: normCells, placed, skipped,
-    width: maxX - minX + 1, height: maxY - minY + 1,
-    minX, minY
-  };
-}
-
-function shuffle(arr, rng) {
-  const a = [...arr];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-}
-
-// Build several layouts from shuffled candidate order and keep the best one.
-// Scoring heuristics: most words placed first, then compactness (small area),
-// then aspect ratio close to 1:1. Slower but much better grids.
-// Candidate scoring + best-of-N search. Scores each layout on word count,
-// compact dimensions (close to 1:1 aspect), rich intersections, odd parity,
-// and (classic mode) few unchecked letters. Keeps generating candidate grids
-// until `attempts` layouts are built OR opts.timeBudgetMs elapses (0 = off),
-// then returns the best-scoring one.
-function generateBestPuzzle(words, cap, attempts, opts) {
-  attempts = attempts || TUNING.attempts || 3;
-  const o = Object.assign({}, TUNING, opts || {});
-  const t0 = Date.now();
-  let best = null;
-  for (let i = 0; i < attempts; i++) {
-    const pz = buildPuzzle(shuffle(words, Math.random), Math.random, cap, o);
-    if (!pz.placed.length) continue;
-    const area = pz.width * pz.height;
-    const aspect = Math.max(pz.width / pz.height, pz.height / pz.width); // 1.0 = square
-    let score = pz.placed.length * 1000000 - area * aspect;
-    // Intersection richness + unchecked letters (American style).
-    let crossCells = 0, unchecked = 0;
-    for (const c of pz.cells.values()) {
-      if (c.across.length && c.down.length) crossCells++;
-      else unchecked++;
-    }
-    score += crossCells * 100; // reward grids where letters interlock in both directions
-    score += (pz.cells.size / area) * 400; // reward fill ratio (dense grids)
-    // Letter commonality: reward grids built from frequent English letters
-    // (clean crossings) over awkward letter combinations.
-    let letterTotal = 0;
-    for (const p of pz.placed) for (const ch of p.text) letterTotal += LETTER_FREQ[ch] || 0;
-    score += o.letterWeight * letterTotal * 0.1;
-    score -= unchecked * 200; // American style: prefer fully interlocked grids
-    if (pz.width % 2 && pz.height % 2) score += 3000; // prefer odd grid dimensions
-    if (!best || score > best.score) best = { pz, score };
-    // Time budget: stop once the budget is spent, keeping the best grid found.
-    if (o.timeBudgetMs > 0 && Date.now() - t0 >= o.timeBudgetMs) break;
-  }
-  return best ? best.pz : null;
-}
-
 // Row-major numbering; returns {numbers: Map "x,y"->n, acrossClues, downClues}
 function numberGrid(puzzle) {
   const { placed } = puzzle;
@@ -411,34 +137,6 @@ function validatePuzzle(puzzle, opts) {
 
 /* ---------------------------- Word fetching ---------------------------- */
 
-async function fetchWords({ count, minLen, maxLen, theme }) {
-  // Themed words via Datamuse, else random words via random-word-api.
-  try {
-    if (theme && theme.trim()) {
-      const url = "https://api.datamuse.com/words?ml=" + encodeURIComponent(theme.trim()) +
-                  "&max=" + Math.min(count * TUNING.candidateMultiplier * 2, 1000);
-      const res = await fetch(url);
-      if (!res.ok) throw new Error("Datamuse HTTP " + res.status);
-      const data = await res.json();
-      const words = parseWords(data.map(d => d.word), minLen, maxLen);
-      if (words.length >= Math.min(count, 4)) {
-        return { words: words.slice(0, count * TUNING.candidateMultiplier), source: "theme:" + theme.trim() };
-      }
-    }
-    const url = "https://random-word-api.herokuapp.com/word?number=" + Math.min(count * TUNING.candidateMultiplier, 1000);
-    const res = await fetch(url);
-    if (!res.ok) throw new Error("Random-word API HTTP " + res.status);
-    const data = await res.json();
-    const words = parseWords(data, minLen, maxLen);
-    if (words.length) return { words: words.slice(0, count * TUNING.candidateMultiplier), source: "random" };
-    throw new Error("no usable words returned");
-  } catch (err) {
-    console.warn("Word API unavailable, using fallback list:", err);
-    const words = parseWords(FALLBACK_WORDS, minLen, maxLen)
-      .sort(() => Math.random() - 0.5).slice(0, count * TUNING.candidateMultiplier);
-    return { words, source: "offline fallback list", warning: String(err.message || err) };
-  }
-}
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
@@ -489,7 +187,6 @@ async function mapLimit(items, limit, fn) {
 /* ---------------------------- Puzzle state ---------------------------- */
 
 let currentPuzzle = null; // {puzzle, numbering, definitions: Map, source}
-let lastFetch = null;     // {words, count, source, warning} — most recent word pool
 
 // Escape a string for safe use inside a RegExp.
 function escapeRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
@@ -631,6 +328,41 @@ function applyAnswerVisibility() {
 
 let lastLattice = null; // {size, budget} — most recent lattice generation settings
 
+/* ------------------------- Embedded clue definitions ------------------------- */
+
+// definitions.js (~5.5 MB parsed) is loaded on demand instead of blocking page
+// load: index.html no longer includes it statically. A dynamically injected
+// <script> tag also works over file://, where fetch() of local files is blocked.
+// generate() awaits loadDefinitions(); the page also prefetches it once the
+// browser is idle so the first Generate is not the one paying the parse cost.
+let definitionsLoad = null; // in-flight loader promise (dedupes concurrent callers)
+
+function loadDefinitions() {
+  if (typeof DICTIONARY_DEFINITIONS !== "undefined" && DICTIONARY_DEFINITIONS) {
+    return Promise.resolve(true);
+  }
+  if (definitionsLoad) return definitionsLoad;
+  definitionsLoad = new Promise((resolve) => {
+    const s = document.createElement("script");
+    s.src = "definitions.js";
+    s.onload = () => resolve(typeof DICTIONARY_DEFINITIONS !== "undefined" && !!DICTIONARY_DEFINITIONS);
+    s.onerror = () => {
+      // Let a later attempt retry (e.g. the file was missing once but is back).
+      definitionsLoad = null;
+      resolve(false);
+    };
+    document.head.appendChild(s);
+  });
+  return definitionsLoad;
+}
+
+// Prefetch the clue file when the browser is idle, right after load.
+window.addEventListener("load", () => {
+  const kick = () => loadDefinitions();
+  if (typeof requestIdleCallback === "function") requestIdleCallback(kick);
+  else setTimeout(kick, 2000);
+});
+
 // Family map (word -> lemma) for the fill, when the embedded dictionary
 // provides one. Two words sharing a family are never placed together.
 function latticeFamilies() {
@@ -683,8 +415,7 @@ function logBuildProgress(p) {
     p.attempts + " fill attempt(s)," + best + "  " + p.elapsedMs + "ms elapsed");
 }
 
-function buildLatticeAsync(size, budgetMs, exclude, words) {
-  const excludeArr = exclude ? Array.from(exclude) : [];
+function buildLatticeAsync(size, budgetMs, words) {
   return new Promise((resolve, reject) => {
     let settled = false;
     const ok = (v) => { if (!settled) { settled = true; resolve(v); } };
@@ -694,7 +425,6 @@ function buildLatticeAsync(size, budgetMs, exclude, words) {
       try {
         ok(Lattice.buildPuzzle(size, {
           timeBudgetMs: budgetMs,
-          exclude: exclude || undefined,
           families: latticeFamilies(),
           preferred: latticePreferred(),
           dictionary: (words && words.length) ? words : undefined,
@@ -764,7 +494,6 @@ function buildLatticeAsync(size, budgetMs, exclude, words) {
       runWorker(bw, {
         size,
         budgetMs,
-        exclude: excludeArr,
         words: (words && words.length) ? words
           : ((typeof DICTIONARY_WORDS !== "undefined" && DICTIONARY_WORDS) || null),
         families: latticeFamilies(),
@@ -781,7 +510,7 @@ function buildLatticeAsync(size, budgetMs, exclude, words) {
       console.log("[crossword] file worker unavailable (" + ((e && e.message) || e) + ") — trying Blob worker");
     }
     if (!worker) { startBlobWorker(); return; }
-    runWorker(worker, { size, budgetMs, exclude: excludeArr, words: (words && words.length) ? words : null }, startBlobWorker);
+    runWorker(worker, { size, budgetMs, words: (words && words.length) ? words : null }, startBlobWorker);
   });
 }
 
@@ -805,7 +534,7 @@ async function generate() {
       " words | build timeout " + budgetSec + "s");
 
     status.textContent = "Designing " + size + "×" + size + " symmetric grid and backtracking fill…";
-    const res = await buildLatticeAsync(size, budgetMs, null, pool);
+    const res = await buildLatticeAsync(size, budgetMs, pool);
     console.log("[crossword] build finished: " + (res.puzzle ? "grid filled" : "NO FILL") +
       " — " + (res.patterns || 0) + " patterns, " + (res.attempts || 0) + " attempts" +
       (res.ms != null ? ", " + res.ms + "ms" : ""));
@@ -815,13 +544,14 @@ async function generate() {
     }
 
     // Clues: with the embedded WordNet definition file (definitions.js, built
-    // by build-definitions.js) every dictionary word already has a usable
-    // gloss — lookup is instant and makes zero network calls. The
-    // dictionaryapi.dev path below remains only for the pre-build state (no
-    // definitions.js yet); it is rate-limited and unreliable.
+    // by build-definitions.js and lazy-loaded by loadDefinitions()) every
+    // dictionary word already has a usable gloss — lookup is instant and makes
+    // zero network calls. The dictionaryapi.dev path below remains only as a
+    // fallback if the clue file cannot load; it is rate-limited and unreliable.
     const placedTexts = [...new Set(res.puzzle.placed.map(p => p.text))];
     let definitions;
-    if (typeof DICTIONARY_DEFINITIONS !== "undefined" && DICTIONARY_DEFINITIONS) {
+    const haveDefinitions = await loadDefinitions();
+    if (haveDefinitions) {
       definitions = new Map(placedTexts.map(w => [w, DICTIONARY_DEFINITIONS[w.toLowerCase()] || null]));
     } else {
       status.textContent = "Looking up clues for " + placedTexts.length + " word(s)…";
@@ -843,9 +573,9 @@ async function generate() {
   }
 }
 
-// Numbering + render + rules validation. Definitions are fetched by the caller
-// (generate() needs them to decide which words to exclude and retry). The
-// detailed "Done" report goes to the console, not the page.
+// Numbering + render + rules validation. Definitions are resolved by the
+// caller (generate()). The detailed "Done" report goes to the console, not
+// the page.
 async function finalizePuzzle(puzzle, source, warning, latticeInfo, definitions) {
   const status = $("status");
   const numbering = numberGrid(puzzle);
@@ -1020,14 +750,12 @@ $("showAnswers").addEventListener("change", applyAnswerVisibility);
 /* ---------------------------- Console debug API ---------------------------- */
 
 window.crossword = {
-  tuning: TUNING,                 // legacy placement-builder parameters
   rebuild,                        // regenerate a fresh lattice puzzle
-  lattice: Lattice,               // v2 fixed-grid generator (designGrid, fillGrid, buildPuzzle)
+  lattice: Lattice,               // fixed-grid generator (designGrid, fillGrid, buildPuzzle)
   dictionary: DICTIONARY_WORDS,   // embedded fill dictionary
-  // Legacy placement builder (kept for experiments; the UI no longer uses it):
-  buildPuzzle, generateBestPuzzle, numberGrid, parseWords, validatePuzzle,
+  // Utilities for console debugging:
+  numberGrid, validatePuzzle,
   get puzzle() { return currentPuzzle; },   // {puzzle, numbering, definitions, source}
-  get words() { return lastFetch ? lastFetch.words : null; },
   validate() {
     if (!currentPuzzle) { console.warn("crossword.validate(): generate a puzzle first."); return null; }
     const report = validatePuzzle(currentPuzzle.puzzle);
@@ -1037,7 +765,7 @@ window.crossword = {
   help() {
     console.log(`Crossword debug API
 
-  V2 — fixed-grid lattice generator (the UI builder):
+  Fixed-grid lattice generator (the UI builder):
     crossword.lattice.buildPuzzle(size, opts)
       designs a 180°-symmetric grid, backtrack-fills every slot from the
       embedded dictionary; samples many patterns within opts.timeBudgetMs.
@@ -1048,30 +776,13 @@ window.crossword = {
     crossword.dictionary    the embedded fill dictionary (window.DICTIONARY_WORDS)
     crossword.rebuild()     generate a fresh puzzle with current UI settings
 
-  Legacy placement builder (crossword.tuning — not used by the UI):
-    .crossingWeight = 60    score per intersection with an existing word
-    .jitter = 6             random score noise between layouts
-    .compactWeight = 2      pull toward cluster centroid (per unit distance)
-    .retryPasses = 5        extra placement passes for failed words
-    .candidateMultiplier = 3  candidates fetched per requested word
-    .attempts = 0           layout attempts, 0 = auto (3 for >40 words, else 5)
-    .timeBudgetMs = 0       candidate-layout time budget in ms (0 = attempts only)
-    .letterWeight = 2       grid-level bonus per point of English letter frequency
-
-  Shared:
-  crossword.rebuild()       generate a fresh lattice puzzle (current UI settings)
-  crossword.puzzle          current {puzzle, numbering, definitions, source}
-  crossword.words           legacy placement word pool [{text, len}, ...]
-
-  crossword.numberGrid(puzzle)   numbering + across/down clue lists
-  crossword.parseWords(raw, min, max)
-  crossword.validate()           check the current puzzle against crossword rules:
-                                 min length, duplicates, ghost runs, unchecked
-                                 letters, connectivity, symmetry, grid parity
-
-  Legacy placement builder (experiments only):
-  crossword.buildPuzzle(words, rng, cap, opts)   single layout
-  crossword.generateBestPuzzle(words, cap, attempts, opts)   best-of-N layouts
+  Current puzzle + utilities:
+    crossword.puzzle          current {puzzle, numbering, definitions, source}
+    crossword.numberGrid(puzzle)       numbering + across/down clue lists
+    crossword.validatePuzzle(puzzle)   run the rules self-check on a puzzle
+    crossword.validate()               check the current puzzle against crossword rules:
+                                       min length, duplicates, ghost runs, unchecked
+                                       letters, connectivity, symmetry, grid parity
 
 Examples:
   crossword.lattice.buildPuzzle(15, {timeBudgetMs: 60000})
