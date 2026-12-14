@@ -72,7 +72,48 @@ for (const w of ["linda", "steve", "milano", "sti", "rio", "vhf", "jsp", "nsf", 
   console.log("  " + (inDict ? "kept" : "gone") + "  " + w + (inDict ? " -> " + DEFS[w].slice(0, 72) : ""));
 }
 
-// 4. Length distribution (fill needs a spread of lengths).
+// 4. Byte-range store consistency (definitions.bin + definitions-index.bin),
+//    the HTTP fast path script.js uses: every index sample must point at the
+//    first line of entry k*sampleEvery, and simulated range slicing must
+//    return the right gloss for random words.
+const binBuf = fs.readFileSync(path.join(ROOT, "definitions.bin"));
+const idxBuf = fs.readFileSync(path.join(ROOT, "definitions-index.bin"));
+const SAMPLE_EVERY = idxBuf.readUInt32LE(0);
+const nSamples = (idxBuf.length - 4) / 4;
+let sampleBad = 0;
+for (let k = 0; k < nSamples; k++) {
+  const off = idxBuf.readUInt32LE(4 + k * 4);
+  const eol = binBuf.indexOf(10, off);
+  const line = binBuf.toString("utf8", off, eol);
+  const word = JSON.parse(line.slice(0, line.indexOf('":') + 1));
+  if (word !== WORDS[k * SAMPLE_EVERY]) sampleBad++;
+}
+console.log("\nByte-range index: sampleEvery=" + SAMPLE_EVERY + ", samples=" + nSamples +
+            ", mismatches=" + sampleBad);
+// Simulate what script.js does: word -> dictionary position -> window slice.
+const lineOffsets = [0];
+for (let i = 0; i < binBuf.length; i++) if (binBuf[i] === 10) lineOffsets.push(i + 1);
+let sliceBad = 0, sliceChecked = 0;
+for (let t = 0; t < 500; t++) {
+  const i = Math.floor(Math.random() * WORDS.length);
+  const w = WORDS[i];
+  const s = Math.floor(i / SAMPLE_EVERY);
+  const start = idxBuf.readUInt32LE(4 + s * 4);
+  const end = s + 1 < nSamples ? idxBuf.readUInt32LE(4 + (s + 1) * 4) : binBuf.length;
+  const text = binBuf.toString("utf8", start, end);
+  const lines = text.split("\n");
+  const hit = lines.find((l) => l.startsWith(JSON.stringify(w) + ":"));
+  sliceChecked++;
+  let gloss = null;
+  if (hit) {
+    const c = hit.indexOf('\":');
+    gloss = JSON.parse(hit.slice(c + 2));
+  }
+  if (gloss !== DEFS[w]) sliceBad++;
+}
+console.log("Range-slice spot check: " + sliceChecked + " words, mismatches=" + sliceBad);
+
+// 5. Length distribution (fill needs a spread of lengths).
 const byLen = {};
 for (const w of WORDS) byLen[w.length] = (byLen[w.length] || 0) + 1;
 console.log("\nLength distribution:", Object.entries(byLen).map(([l, n]) => l + ":" + n).join(" "));

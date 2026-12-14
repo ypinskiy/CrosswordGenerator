@@ -33,7 +33,7 @@ The project root holds only what the site loads; all tooling lives in `build/`.
 ```
 index.html  style.css  script.js  lattice.js  worker-lattice.js   # site source
 dictionary.js  abbreviations.js  difficulty.js                    # generated data
-chunks/def-<letter>.js                                            # generated clues (lazy-loaded)
+chunks/def-<letter>.js   definitions.bin   definitions-index.bin  # generated clues
 worker-bundle.js                                                  # generated worker
 build/          offline build tooling + WordNet inputs (data gitignored)
 test/           node:test unit suite
@@ -47,7 +47,8 @@ package.json    npm scripts
 | `worker-lattice.js` | Runs the fill off the main thread (HTTP) |
 | `worker-bundle.js` | Blob-worker fallback source (generated) for `file://` |
 | `dictionary.js` | `DICTIONARY_WORDS`, families, preferred subset (generated) |
-| `chunks/def-<letter>.js` | Word → gloss clues, split by first letter; only the letters a puzzle uses are loaded on demand (generated) |
+| `chunks/def-<letter>.js` | Word → gloss clues by first letter — the `file://` fallback, loaded on demand (generated) |
+| `definitions.bin` + `definitions-index.bin` | The same clues as offset-indexed lines; over HTTP a puzzle fetches just its ~70 exact glosses with `Range` requests (~100 KB, generated) |
 | `abbreviations.js` | Words tagged `abbr.` (generated) |
 | `difficulty.js` | Easy/Hard word pools (generated) |
 
@@ -83,7 +84,7 @@ Other flags: `--dry` (stats only, writes nothing), `--force`. You can also set
 `WN_CSV_DIR` instead of passing `--wn`. Download WordNet 3.0 from
 <https://wordnetcode.princeton.edu/3.0/WordNet-3.0.tar.gz>.
 
-The build writes `dictionary.js`, `chunks/`, `abbreviations.js`, and
+The build writes `dictionary.js`, `chunks/`, `definitions.bin` + `definitions-index.bin`, `abbreviations.js`, and
 `difficulty.js` to the project root. Re-run `npm run verify` afterwards.
 
 ### After editing `lattice.js`

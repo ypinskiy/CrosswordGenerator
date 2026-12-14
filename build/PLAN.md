@@ -22,7 +22,7 @@ calls**.
 | Grid sizes | 11×11, 13×13, 15×15 (default) |
 | Difficulty | Easy / Harder / Hardest — nested word pools (24,218 / 76,637 / 76,974) |
 | Clue tags | Answers flagged `abbr.` (394 acronym-sense words) or `multiple words` |
-| Network at generation | None — definitions are embedded (`chunks/def-<letter>.js`) |
+| Network at generation | Just the clue payload — ~70 exact glosses via HTTP byte-range slices (`definitions.bin`) |
 | Dictionary build | `node build/build-definitions.js --wn <WordNet>` (fully offline) |
 
 ## Features
@@ -48,10 +48,18 @@ calls**.
   (9,541 word→lemma), `DICTIONARY_PREFERRED` (24,276). Generated.
 - **`chunks/def-<letter>.js`** — clue definitions (word → gloss; 76,974 entries,
   ~5.4 MB total) split into 26 per-first-letter chunk files. Generated; each
-  chunk registers its slice on `globalThis.CW_DEF_CHUNKS`. `script.js`
-  (`loadDefinitionChunks`) injects only the chunks for letters the puzzle
-  actually contains, and caches them for the page lifetime — no page-load cost,
-  no full-file parse, zero network.
+  chunk registers its slice on `globalThis.CW_DEF_CHUNKS`. The **`file://`
+  fallback**: `script.js` injects only the chunks for letters the puzzle
+  contains, cached for the page lifetime.
+- **`definitions.bin` + `definitions-index.bin`** — the same clues as one
+  `"word":"gloss"` line per entry (dictionary order) plus a sparse Uint32
+  offset index (every 16th entry; ~19 KB). The **HTTP fast path**:
+  `fetchGlossesByRange()` binary-searches each placed word in the sorted
+  dictionary already in memory, groups words into ~1 KB windows between
+  consecutive samples, and pulls them with `Range` requests — a whole puzzle's
+  clues in one batch of small reads (~100 KB), cached for the session. Servers
+  that ignore `Range` (200 responses) get the whole body parsed once, which
+  caches everything.
 - **`abbreviations.js`** — `DICTIONARY_ABBREVIATIONS` (394 words whose WordNet
   gloss is an ALL-CAPS acronym sense). Drives the `abbr.` clue tag. Generated.
 - **`difficulty.js`** — `DICTIONARY_EASY` (24,218 common words) and
@@ -70,7 +78,8 @@ calls**.
 - **`script.js`** — app logic: settings (grid size, build timeout, difficulty) →
   `generate()` → difficulty word pool → worker → numbering → clue chunks →
   clue tags → render → `validatePuzzle()`. Logs lattice build progress to the
-  console and lazy-loads the needed clue chunks via `loadDefinitionChunks()`.
+  console and resolves clues via `fetchGlossesByRange()` (HTTP) /
+  `loadDefinitionChunks()` (`file://`).
 - **`index.html` / `style.css`** — UI and print styles.
 
 ### Offline build pipeline (Node)
@@ -81,8 +90,8 @@ root holds only the files the site loads. Run these from the project root.
 - **`build-definitions.js`** — the dictionary builder. Loads WordNet 3.0 (raw
   distribution `dict/` or WNcsv CSVs; `--wn <dir|zip|tar.gz>`, archives are
   extracted automatically), curates it, merges supplements, and writes
-  `dictionary.js`, `chunks/def-<letter>.js`, `abbreviations.js`, and
-  `difficulty.js`.
+  `dictionary.js`, `chunks/def-<letter>.js`, `definitions.bin` +
+  `definitions-index.bin`, `abbreviations.js`, and `difficulty.js`.
   Flags: `--dry` (stats only), `--force`.
 - **`build-worker-bundle.js`** — regenerates `worker-bundle.js` (the Blob-worker
   fallback source) from `lattice.js`. Re-run after editing `lattice.js`:
@@ -91,7 +100,8 @@ root holds only the files the site loads. Run these from the project root.
   lacks or mis-clues (countries, capitals, holidays, historical figures,
   celebrities). See *Dictionary & clues* below.
 - **`verify-definitions.js`** — QA: confirms every dictionary word has a
-  definition and that no gloss leaks its own answer.
+  definition, that no gloss leaks its own answer, and that the byte-range
+  index/sample offsets and range slicing agree with the dictionary.
 - **`dictionary-frequency.js`** — a 19,441-word frequency universe
   (google-10000 20k+10k lists + the app's fallback words). Defines the
   `DICTIONARY_PREFERRED` "common words" subset; it is a snapshot of the original
@@ -180,10 +190,11 @@ leaks.
    last resort.
 3. `buildPuzzle` returns a fully filled puzzle (or `null` if the budget ran out —
    the UI then suggests a larger build timeout or a smaller grid).
-4. Clues come from the embedded per-letter chunks under `chunks/` — only the
-   letters present in the puzzle are loaded (instant, zero network). The
-   `dictionaryapi.dev` path remains only as a per-word fallback if a chunk
-   fails to load.
+4. Clues come from the embedded glosses: over HTTP, `fetchGlossesByRange()`
+   slices just the ~70 needed entries out of `definitions.bin` with `Range`
+   requests (~100 KB in one batch); over `file://` (or on failure) the needed
+   per-letter chunks under `chunks/` load instead. The `dictionaryapi.dev`
+   path remains only as a per-word last resort.
 5. `numberGrid` assigns row-major numbers; the grid and Across/Down clue lists
    render; `validatePuzzle()` self-checks the result.
 
@@ -217,12 +228,10 @@ connected, minimum entry length 3.
 - **13×13 reliability**: the weakest size (high run-to-run variance even with
   76,974 words). Pattern-level repair heuristics or size-specific tuning would
   help.
-- **Clue payload granularity**: definitions are now chunked per first letter
-  (26 files, ~5.4 MB total) and loaded on demand, but a 15×15 puzzle's ~70
-  words typically span most of the alphabet, so most chunks still load on the
-  first puzzle. Fetching only the exact words used (e.g. byte-range slices of
-  one file over HTTP, with an index) would cut the first-puzzle payload to
-  a few KB — at the cost of a `file://` fallback path.
+- **`file://` clue payload**: the HTTP path fetches only the exact ~70 glosses
+  a puzzle uses (~100 KB). Over `file://` the per-letter chunks still apply, so
+  the first puzzle there loads most of the ~5.4 MB. A future option: serve
+  puzzles from a tiny localhost server, or accept the chunk cost offline.
 - **17×17 / 21×21 grids**: require 16–21-letter entries (rare), or a
   `designGrid` constraint that avoids runs longer than the dictionary maximum.
 - **Themed entries**: seed the fill with a themed word list (force-place themed

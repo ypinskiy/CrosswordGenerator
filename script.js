@@ -373,6 +373,143 @@ function embeddedDefinition(word) {
   return (chunk && chunk[word]) || null;
 }
 
+/* ------------------- Byte-range clue fetching (HTTP fast path) ------------------- */
+
+// definitions.bin holds one "word":"gloss" line per entry, in
+// DICTIONARY_WORDS (sorted) order; definitions-index.bin is a sparse
+// Uint32-LE index — [sampleEvery, offset0, offset1, ...] where offsets[k] is
+// the byte offset of entry k*sampleEvery (~19 KB). resolveDefinitions maps
+// each placed word to its dictionary position (binary search over the sorted
+// array we already have in memory), groups words into the small windows
+// between consecutive sample offsets, and fetches those windows with HTTP
+// Range requests — a whole puzzle's clues in one batch of ~1 KB reads instead
+// of parsing 5.4 MB. Fetched glosses are cached for the page lifetime.
+//
+// Degradation is graceful: a server that ignores Range and answers 200 gets
+// its (whole) body parsed once, which caches everything; any fetch failure
+// (or file://, where fetch of local files is blocked) simply leaves words
+// missing, and the caller falls back to the per-letter chunks, then to the
+// dictionaryapi.dev path.
+
+const rangeClues = {
+  indexPromise: null, // in-flight/completed index load (dedupes + caches)
+  glosses: new Map(), // word -> gloss fetched by range (session cache)
+};
+
+// Best available embedded gloss for a word: range-fetched first, then the
+// per-letter chunk cache. Null if neither has it.
+function lookupGloss(word) {
+  const g = rangeClues.glosses.get(word);
+  if (g) return g;
+  return embeddedDefinition(word);
+}
+
+function loadRangeIndex() {
+  if (!rangeClues.indexPromise) {
+    rangeClues.indexPromise = fetch("definitions-index.bin")
+      .then((r) => {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.arrayBuffer();
+      })
+      .then((buf) => {
+        const view = new DataView(buf);
+        const every = view.getUint32(0, true);
+        const offsets = [];
+        for (let i = 1; i * 4 + 3 < buf.byteLength; i++) offsets.push(view.getUint32(i * 4, true));
+        if (!every || !offsets.length) throw new Error("bad clue index");
+        return { every, offsets };
+      });
+    // Allow a later retry if this load fails.
+    rangeClues.indexPromise.catch(() => { rangeClues.indexPromise = null; });
+  }
+  return rangeClues.indexPromise;
+}
+
+// Binary search over the sorted DICTIONARY_WORDS; -1 when absent.
+function dictIndex(word) {
+  const W = DICTIONARY_WORDS;
+  let lo = 0, hi = W.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (W[mid] === word) return mid;
+    if (W[mid] < word) lo = mid + 1; else hi = mid - 1;
+  }
+  return -1;
+}
+
+// Parse "word":"gloss" lines from a byte window; keeps only wanted words when
+// given a set, everything when wanted is null (whole-file response).
+function parseGlossLines(text, wanted) {
+  for (const line of text.split("\n")) {
+    if (!line) continue;
+    const colon = line.indexOf('\":');
+    if (colon < 1) continue;
+    let word, gloss;
+    try {
+      word = JSON.parse(line.slice(0, colon + 1));
+      gloss = JSON.parse(line.slice(colon + 2));
+    } catch (e) { continue; }
+    if (wanted && !wanted.has(word)) continue;
+    rangeClues.glosses.set(word, gloss);
+  }
+}
+
+// Fetch glosses for `words` via byte-range slices. Never throws — words that
+// remain unfetched are simply absent from rangeClues.glosses afterwards.
+async function fetchGlossesByRange(words) {
+  if (typeof location !== "undefined" && location.protocol === "file:") return;
+  if (typeof DICTIONARY_WORDS === "undefined") return;
+  let index;
+  try { index = await loadRangeIndex(); } catch (e) { return; } // chunks fallback
+
+  // Group the wanted words into byte windows between consecutive samples.
+  const windows = new Map(); // "start:end" -> Set(words)
+  for (const w of words) {
+    if (rangeClues.glosses.has(w)) continue;
+    const i = dictIndex(w);
+    if (i < 0) continue; // not in the dictionary — chunks/API handle it
+    const s = Math.floor(i / index.every);
+    const start = index.offsets[s];
+    const end = s + 1 < index.offsets.length ? index.offsets[s + 1] : null;
+    const key = start + ":" + (end == null ? "" : end);
+    if (!windows.has(key)) windows.set(key, new Set());
+    windows.get(key).add(w);
+  }
+  if (!windows.size) return;
+
+  // One parallel batch of window fetches. If a server ignores Range and
+  // answers 200, the whole file arrives: parse it (caching everything) and
+  // abort the still-pending window fetches — no point downloading it again.
+  const controllers = new Set();
+  let wholeFile = false;
+  await Promise.all([...windows].map(async ([key, ws]) => {
+    if (wholeFile) return;
+    const [a, b] = key.split(":");
+    const start = Number(a);
+    const end = b === "" ? null : Number(b);
+    const headers = { Range: "bytes=" + start + "-" + (end != null ? end - 1 : "") };
+    const ac = new AbortController();
+    controllers.add(ac);
+    try {
+      const res = await fetch("definitions.bin", { headers, signal: ac.signal });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const text = await res.text();
+      if (res.status === 206) {
+        parseGlossLines(text, ws);
+      } else {
+        wholeFile = true;
+        for (const c of controllers) if (c !== ac) c.abort();
+        parseGlossLines(text, null);
+      }
+    } catch (e) {
+      if (e.name !== "AbortError")
+        console.warn("[crossword] clue range fetch failed (" + key + "): " + (e.message || e));
+    } finally {
+      controllers.delete(ac);
+    }
+  }));
+}
+
 // Family map (word -> lemma) for the fill, when the embedded dictionary
 // provides one. Two words sharing a family are never placed together.
 function latticeFamilies() {
@@ -553,14 +690,19 @@ async function generate() {
         "pattern(s) within the " + budgetSec + "s build timeout — try a larger timeout or a smaller grid.");
     }
 
-    // Clues: every dictionary word has an embedded WordNet gloss (built by
-    // build-definitions.js into per-letter chunks), so normally lookup is
-    // instant and makes zero network calls. The dictionaryapi.dev path below
-    // is only a safety net for words whose chunk failed to load; it is
-    // rate-limited and unreliable.
+    // Clues resolve cheapest-first (every dictionary word has an embedded
+    // WordNet gloss by construction, so normally there are zero network calls
+    // beyond the clue payload itself):
+    //   1. HTTP: byte-range slices of definitions.bin — just the ~70 exact
+    //      glosses this puzzle uses (~100 KB in one batch of small reads).
+    //   2. file:// or any range-fetch failure: the per-letter chunk files.
+    //   3. Still missing (broken deployment): dictionaryapi.dev per word —
+    //      rate-limited and unreliable, last resort.
     const placedTexts = [...new Set(res.puzzle.placed.map(p => p.text))];
-    await loadDefinitionChunks(placedTexts);
-    const definitions = new Map(placedTexts.map(w => [w, embeddedDefinition(w)]));
+    await fetchGlossesByRange(placedTexts);
+    const chunkMissing = placedTexts.filter(w => !lookupGloss(w));
+    if (chunkMissing.length) await loadDefinitionChunks(chunkMissing);
+    const definitions = new Map(placedTexts.map(w => [w, lookupGloss(w)]));
     const missingTexts = placedTexts.filter(w => !definitions.get(w));
     if (missingTexts.length) {
       status.textContent = "Looking up clues for " + missingTexts.length + " word(s)…";

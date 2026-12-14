@@ -18,8 +18,11 @@
  *        dictionary.js   — DICTIONARY_WORDS, the curated list the fill may
  *                          place (every word is cluable by construction)
  *        chunks/def-<letter>.js — clue definitions (word -> gloss) split by
- *                          first letter; script.js loads only the chunks a
- *                          puzzle actually uses instead of one ~5.5 MB file
+ *                          first letter; the file:// fallback path
+ *        definitions.bin + definitions-index.bin — the same glosses as
+ *                          "word":"gloss" lines plus a sparse byte-offset
+ *                          index, so the HTTP path can fetch just the exact
+ *                          entries a puzzle uses with Range requests
  *        abbreviations.js — DICTIONARY_ABBREVIATIONS, words whose clue is an
  *                          acronym sense (SSA, NASA, ...), used to tag clues
  *        difficulty.js    — DICTIONARY_EASY / DICTIONARY_HARD, the word pools
@@ -613,6 +616,32 @@ function main() {
       fs.writeFileSync(path.join(chunksDir, "def-" + ch + ".js"), out);
       chunkBytes += out.length;
     }
+
+    // Byte-range clue store (the HTTP fast path). definitions.bin holds one
+    // "word":"gloss" line per entry, in DICTIONARY_WORDS order; the fill's word
+    // lookups can therefore map a word to its byte window via the sorted
+    // dictionary. definitions-index.bin is a sparse Uint32-LE index:
+    // [sampleEvery, offset0, offset1, ...] where offsets[k] is the byte offset
+    // of entry k*sampleEvery (~19 KB instead of a ~1.7 MB full offset table).
+    // script.js fetches the index, groups a puzzle's words into the small
+    // windows between consecutive samples, and pulls just those with HTTP
+    // Range requests. The per-letter chunks remain the file:// fallback.
+    const SAMPLE_EVERY = 16;
+    const entryParts = [];
+    const sampleOffsets = [];
+    let byteOff = 0;
+    for (let i = 0; i < sortedWords.length; i++) {
+      if (i % SAMPLE_EVERY === 0) sampleOffsets.push(byteOff);
+      const line = JSON.stringify(sortedWords[i]) + ":" + JSON.stringify(kept.get(sortedWords[i])) + "\n";
+      entryParts.push(line);
+      byteOff += Buffer.byteLength(line); // byte offsets: windows align to line starts
+    }
+    const binBuf = Buffer.from(entryParts.join(""), "utf8");
+    const idxBuf = Buffer.alloc((sampleOffsets.length + 1) * 4);
+    idxBuf.writeUInt32LE(SAMPLE_EVERY, 0);
+    sampleOffsets.forEach((o, k) => idxBuf.writeUInt32LE(o, (k + 1) * 4));
+    fs.writeFileSync(path.join(ROOT_DIR, "definitions.bin"), binBuf);
+    fs.writeFileSync(path.join(ROOT_DIR, "definitions-index.bin"), idxBuf);
     const abbrWords = [...abbreviations].sort();
     const abbrOut =
       "// Generated from WordNet 3.0 by build-definitions.js. Lowercased dictionary\n" +
@@ -657,7 +686,8 @@ function main() {
     fs.writeFileSync(path.join(ROOT_DIR, "difficulty.js"), diffOut);
     console.log("");
     console.log("Wrote dictionary.js (" + (dictOut.length / 1024).toFixed(0) + " KB), chunks/ (" +
-      byLetter.size + " letter files, " + (chunkBytes / 1024).toFixed(0) + " KB total), abbreviations.js (" +
+      byLetter.size + " letter files, " + (chunkBytes / 1024).toFixed(0) + " KB total), definitions.bin (" +
+      (binBuf.length / 1024).toFixed(0) + " KB) + definitions-index.bin (" + idxBuf.length + " B), abbreviations.js (" +
       (abbrOut.length / 1024).toFixed(0) + " KB, " + abbrWords.length + " words) and difficulty.js (" +
       (diffOut.length / 1024).toFixed(0) + " KB, " + easyWords.length + " easy / " + hardWords.length + " hard)");
   } else {

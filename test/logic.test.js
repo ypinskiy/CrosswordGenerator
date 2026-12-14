@@ -153,3 +153,43 @@ test("clueText: truncates long clues at a boundary and marks the cut", () => {
 test("clueText: falls back when the only clue would leak the answer", () => {
   assert.strictEqual(site.clueText({ text: "cat" }, "a pet cat"), "Clue unavailable");
 });
+/* --------------------- byte-range clue helpers --------------------- */
+
+test("dictIndex: binary search finds dictionary words and rejects others", () => {
+  const words = evalIn(site, "DICTIONARY_WORDS");
+  const dictIndex = evalIn(site, "dictIndex");
+  assert.ok(dictIndex("house") >= 0, "'house' should be in the dictionary");
+  // A known sorted position: the first dictionary word.
+  assert.strictEqual(dictIndex(words[0]), 0);
+  assert.strictEqual(dictIndex(words[words.length - 1]), words.length - 1);
+  assert.strictEqual(dictIndex("zzzznotaword"), -1);
+  // Spot-check monotonic ordering assumptions on a sample.
+  for (let i = 0; i < words.length; i += 5000)
+    assert.strictEqual(dictIndex(words[i]), i, "position of " + words[i]);
+});
+
+test("parseGlossLines: parses word/gloss lines and honors the wanted filter", () => {
+  const parseGlossLines = evalIn(site, "parseGlossLines");
+  const rangeClues = evalIn(site, "rangeClues");
+  rangeClues.glosses.clear();
+  const text = '"aaa":"an aneurysm of the abdominal aorta"\n"ab":"above"\n';
+  parseGlossLines(text, new Set(["ab"]));
+  assert.strictEqual(rangeClues.glosses.get("ab"), "above");
+  assert.strictEqual(rangeClues.glosses.has("aaa"), false, "unwanted word skipped");
+  parseGlossLines(text, null);
+  assert.strictEqual(rangeClues.glosses.get("aaa"), "an aneurysm of the abdominal aorta");
+  // Malformed lines are skipped, not thrown on.
+  parseGlossLines('garbage\n"ok":"fine"\n', null);
+  assert.strictEqual(rangeClues.glosses.get("ok"), "fine");
+  rangeClues.glosses.clear();
+});
+
+test("fetchGlossesByRange: degrades silently when the index is unreachable", async () => {
+  // The test sandbox's fetch always rejects; the range path must not throw —
+  // missing words simply fall through to the chunks/API paths.
+  const fetchGlossesByRange = evalIn(site, "fetchGlossesByRange");
+  const rangeClues = evalIn(site, "rangeClues");
+  rangeClues.indexPromise = null;
+  await fetchGlossesByRange(["house", "cat"]);
+  assert.strictEqual(rangeClues.glosses.size, 0);
+});

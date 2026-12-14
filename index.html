@@ -58,8 +58,9 @@
 
 <div id="printView"></div>
 
-  <!-- Clue definitions live in chunks/def-<letter>.js (~5.4 MB total),
-       loaded on demand by script.js for just the letters a puzzle uses. -->
+  <!-- Clue definitions: over HTTP, script.js byte-range-slices just the
+       glosses a puzzle uses out of definitions.bin (see definitions-index.bin);
+       chunks/def-<letter>.js is the file:// fallback. Neither blocks page load. -->
   <script src="dictionary.js"></script>
   <script src="abbreviations.js"></script>
   <script src="difficulty.js"></script>

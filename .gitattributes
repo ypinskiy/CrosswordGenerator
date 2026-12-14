@@ -12,6 +12,7 @@
 *.csv  text eol=lf
 
 # Binary — never touch
+*.bin   binary
 *.tar.gz binary
 *.tgz    binary
 *.zip    binary
