@@ -1,8 +1,15 @@
 /* worker-lattice.js — runs the fixed-grid lattice generator off the main
  * thread so the UI (spinner, controls) stays responsive during long fills.
- * Loads the pure-logic dictionary + lattice scripts and posts back the result.
+ * Loads the pure-logic dictionary + difficulty + lattice scripts and posts
+ * back the result. The message carries only {size, budgetMs, level} — the
+ * difficulty pool is computed here (Lattice.poolForLevel) so no word arrays
+ * cross postMessage.
  */
-importScripts("dictionary.js", "lattice.js");
+importScripts("dictionary.js");
+// difficulty.js drives the Easy/Harder/Hardest pools; tolerate its absence
+// (poolForLevel then falls back to the full dictionary).
+try { importScripts("difficulty.js"); } catch (e) { /* full dictionary fallback */ }
+importScripts("lattice.js");
 
 self.onmessage = function (e) {
   const size = e.data.size;
@@ -10,10 +17,9 @@ self.onmessage = function (e) {
   try {
     const families = (typeof DICTIONARY_FAMILIES !== "undefined" && DICTIONARY_FAMILIES) || null;
     const preferred = (typeof DICTIONARY_PREFERRED !== "undefined" && DICTIONARY_PREFERRED) || null;
-    // Difficulty slider: script.js may send a filtered word pool (Easy/Harder);
-    // otherwise fall back to the full embedded dictionary.
-    const dictionary = (e.data.words && e.data.words.length) ? e.data.words
-      : (typeof DICTIONARY_WORDS !== "undefined" ? DICTIONARY_WORDS : null);
+    // Difficulty slider: the main thread sends the level (0/1/2); the pool is
+    // derived locally from dictionary.js + difficulty.js.
+    const dictionary = Lattice.poolForLevel(e.data.level || 0);
     // Forward lattice progress to the main thread so the console shows where a
     // long fill is spending time (and whether it is stuck) instead of going dark.
     const res = Lattice.buildPuzzle(size, {

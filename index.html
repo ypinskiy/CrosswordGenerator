@@ -26,7 +26,7 @@
       <input type="number" id="timeBudget" min="5" max="600" step="5" value="120">
     </div>
     <div class="field diff-field">
-      <label for="difficulty" title="Easy: common everyday words only. Harder: adds countries, celebrities, capitals, holidays, historical figures and uncommon words. Hardest: also adds scientific and technical terms.">Difficulty</label>
+      <label for="difficulty" title="Easy: common everyday words only. Harder: adds countries, celebrities, capitals, holidays, historical figures and mid-rarity uncommon words. Hardest: also adds scientific/technical terms and long, obscure vocabulary.">Difficulty</label>
       <input type="range" id="difficulty" min="0" max="2" step="1" value="1" aria-valuetext="Harder">
       <div class="diff-scale" id="difficultyScale">
         <span data-v="0">Easy</span><span data-v="1" class="active">Harder</span><span data-v="2">Hardest</span>
@@ -40,7 +40,10 @@
   <div id="status"></div>
 
   <div id="loading" hidden>
-    <div class="progress-track"><div class="progress-fill"></div></div>
+    <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100"
+         aria-valuenow="0" aria-label="Build progress">
+      <div class="progress-fill" id="progressFill"></div>
+    </div>
   </div>
 
   <div id="puzzleArea" hidden>
@@ -65,7 +68,9 @@
   <script src="abbreviations.js"></script>
   <script src="difficulty.js"></script>
   <script src="lattice.js"></script>
-  <script src="worker-bundle.js"></script>
+  <!-- worker-bundle.js (~1.7 MB, dictionary + difficulty inlined for the
+       file:// Blob-worker fallback) is lazy-loaded by script.js only when
+       needed, so it never costs page-load time. -->
   <script src="script.js"></script>
 </body>
 </html>

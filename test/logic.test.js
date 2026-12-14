@@ -193,3 +193,31 @@ test("fetchGlossesByRange: degrades silently when the index is unreachable", asy
   await fetchGlossesByRange(["house", "cat"]);
   assert.strictEqual(rangeClues.glosses.size, 0);
 });
+
+/* --------------------------- style.css contrast --------------------------- */
+
+test("style.css: --muted meets WCAG AA on both page backgrounds", () => {
+  const fs = require("fs"), path = require("path");
+  const css = fs.readFileSync(path.join(__dirname, "..", "style.css"), "utf8");
+  const hex = (name) => {
+    const m = css.match(new RegExp("--" + name + ":\\s*(#[0-9a-fA-F]{6})"));
+    assert.ok(m, "--" + name + " defined in style.css");
+    return m[1];
+  };
+  const lum = (h) => {
+    const c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255)
+      .map(v => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)));
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  };
+  const ratio = (a, b) => {
+    const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  const muted = hex("muted");
+  for (const bg of ["panel", "bg"]) {
+    const r = ratio(muted, hex(bg));
+    assert.ok(r >= 4.5, "--muted on --" + bg + " is " + r.toFixed(2) + ":1 (need 4.5:1)");
+  }
+  // The clue tags must not wash themselves out with opacity.
+  assert.ok(!/#clues \.tag[^}]*opacity/.test(css), ".tag should not use opacity");
+});

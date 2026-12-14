@@ -153,3 +153,60 @@ test("buildPuzzle: returns a null puzzle when it cannot fill within the budget",
   assert.strictEqual(res.puzzle, null, "a 15x15 with a 1ms budget should not fill");
   assert.ok(res.patterns >= 0);
 });
+/* ------------------------------ poolForLevel ------------------------------ */
+
+test("poolForLevel: nested pools Easy ⊂ Harder ⊂ Hardest with the right sizes", () => {
+  const all = evalIn(site, "DICTIONARY_WORDS");
+  const easy = evalIn(site, "DICTIONARY_EASY");
+  const hard = evalIn(site, "DICTIONARY_HARD");
+  const p0 = L.poolForLevel(0);
+  const p1 = L.poolForLevel(1);
+  const p2 = L.poolForLevel(2);
+  // Hardest is the full dictionary; Harder excludes the held-back words.
+  assert.strictEqual(p2, all, "level 2 returns the full dictionary");
+  assert.ok(p1.length > easy.length, "Harder pool is wider than Easy");
+  assert.ok(p2.length - p1.length > 5000,
+    "Hardest must add a meaningful tail over Harder (got " + (p2.length - p1.length) + ")");
+  const easySet = new Set(easy), hardSet = new Set(hard);
+  for (const w of easy) assert.ok(!hardSet.has(w), "easy word held back for Hardest: " + w);
+  const p1Set = new Set(p1);
+  for (const w of easy) assert.ok(p1Set.has(w), "easy word missing from Harder pool: " + w);
+  for (const w of hard) assert.ok(!p1Set.has(w), "Hardest-only word leaked into Harder: " + w);
+});
+
+/* --------------------------- worker-bundle.js ---------------------------- */
+
+test("worker bundle: builds a puzzle from inline data given only {size, budgetMs, level}", () => {
+  // Simulates the file:// Blob-worker path: run CW_BLOB_WORKER_SRC in a bare
+  // VM (no page, no postMessage payloads) and verify the worker computes the
+  // Easy pool itself from the inlined dictionary + difficulty data.
+  const fs = require("fs");
+  const vm = require("vm");
+  const bundlePath = require("path").join(__dirname, "..", "worker-bundle.js");
+  if (!fs.existsSync(bundlePath)) return; // bundle not generated
+  const messages = [];
+  const sandbox = {
+    console: { log() {}, warn() {}, error() {} },
+    postMessage: (m) => messages.push(m),
+    setTimeout, clearTimeout, Date, Math, JSON, Set, Map, Array, Object,
+  };
+  sandbox.self = sandbox;
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  // worker-bundle.js is a page script that assigns window.CW_BLOB_WORKER_SRC;
+  // run it, then run the worker source it produced.
+  vm.runInContext(fs.readFileSync(bundlePath, "utf8"), sandbox, { filename: "worker-bundle.js" });
+  assert.ok(sandbox.CW_BLOB_WORKER_SRC, "bundle defines CW_BLOB_WORKER_SRC");
+  vm.runInContext(sandbox.CW_BLOB_WORKER_SRC, sandbox, { filename: "blob-worker.js" });
+  assert.ok(typeof sandbox.onmessage === "function", "bundle defines self.onmessage");
+  // Generous budget: Easy-pool fills usually finish in ~2s, but pattern
+  // sampling is random and an unlucky run can need many more patterns.
+  sandbox.onmessage({ data: { size: 11, budgetMs: 30000, level: 0 } });
+  const done = messages.find((m) => m.type === "done");
+  assert.ok(done, "worker posted a done message: " + JSON.stringify(messages.map(m => m.type)));
+  assert.ok(done.res.puzzle, "Easy-level 11x11 fill succeeded");
+  const easy = evalIn(site, "DICTIONARY_EASY");
+  const easySet = new Set(easy);
+  for (const p of done.res.puzzle.placed)
+    assert.ok(easySet.has(p.text), "level-0 build placed a non-Easy word: " + p.text);
+});

@@ -45,7 +45,7 @@ package.json    npm scripts
 | `script.js` | App logic: settings → word pool → worker → numbering → clues → render → self-check |
 | `lattice.js` | The generator (`window.Lattice`): pattern design + backtracking fill |
 | `worker-lattice.js` | Runs the fill off the main thread (HTTP) |
-| `worker-bundle.js` | Blob-worker fallback source (generated) for `file://` |
+| `worker-bundle.js` | Blob-worker fallback for `file://` — dictionary + difficulty + generator inlined, lazy-loaded (generated) |
 | `dictionary.js` | `DICTIONARY_WORDS`, families, preferred subset (generated) |
 | `chunks/def-<letter>.js` | Word → gloss clues by first letter — the `file://` fallback, loaded on demand (generated) |
 | `definitions.bin` + `definitions-index.bin` | The same clues as offset-indexed lines; over HTTP a puzzle fetches just its ~70 exact glosses with `Range` requests (~100 KB, generated) |
@@ -63,7 +63,7 @@ test runner is Node's built-in `node:test`.
 ```sh
 npm test        # run the unit suite (generator + pure logic)
 npm run verify  # QA: every word has a definition, none leaks its answer
-npm run bundle  # regenerate worker-bundle.js from lattice.js
+npm run bundle  # regenerate worker-bundle.js from lattice/dictionary/difficulty
 npm run build   # rebuild the dictionary (needs WordNet data, see below)
 ```
 
@@ -89,8 +89,8 @@ The build writes `dictionary.js`, `chunks/`, `definitions.bin` + `definitions-in
 
 ### After editing `lattice.js`
 
-`worker-bundle.js` inlines `lattice.js`, so regenerate it whenever the generator
-changes: `npm run bundle`.
+`worker-bundle.js` inlines `lattice.js`, `dictionary.js`, and `difficulty.js`,
+so regenerate it whenever any of those change: `npm run bundle`.
 
 ## Testing
 

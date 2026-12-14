@@ -371,5 +371,33 @@
     return { puzzle: null, patterns, attempts, nodes: totalNodes, report: lastReport };
   }
 
-  global.Lattice = { designGrid, patternValid, extractSlots, fillGrid, buildPuzzle, toPuzzle };
+  /* ---------------------------- difficulty word pools ---------------------------- */
+
+  // Word pool for the selected difficulty (0=Easy, 1=Harder, 2=Hardest). The
+  // pools are nested: Easy ⊂ Harder ⊂ Hardest.
+  //   Easy    — common everyday words (DICTIONARY_EASY).
+  //   Harder  — everything except the words held back for Hardest (adds
+  //             countries, celebrities, capitals, holidays, historical
+  //             figures and mid-rarity uncommon words).
+  //   Hardest — the full dictionary (adds scientific/technical terms and the
+  //             long, obscure vocabulary).
+  // Lives here (not script.js) so the workers can compute the pool from just
+  // a level number instead of receiving a 76k-word array via postMessage —
+  // they importScripts dictionary.js + difficulty.js themselves.
+  // Falls back to the full dictionary if difficulty.js is missing.
+  function poolForLevel(level) {
+    const all = (typeof DICTIONARY_WORDS !== "undefined" && DICTIONARY_WORDS) || null;
+    if (!all) return null;
+    if (!level) {
+      const easy = (typeof DICTIONARY_EASY !== "undefined" && DICTIONARY_EASY) || null;
+      return (easy && easy.length) ? easy : all;
+    }
+    if (level >= 2) return all;
+    const hard = (typeof DICTIONARY_HARD !== "undefined" && DICTIONARY_HARD) || null;
+    if (!hard || !hard.length) return all;
+    const hardSet = new Set(hard);
+    return all.filter(w => !hardSet.has(w));
+  }
+
+  global.Lattice = { designGrid, patternValid, extractSlots, fillGrid, buildPuzzle, toPuzzle, poolForLevel };
 })(typeof window !== "undefined" ? window : globalThis);

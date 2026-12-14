@@ -49,6 +49,9 @@ const ROOT_DIR = path.resolve(__dirname, "..");
 const MIN_GLOSS_LEN = 12;   // shorter glosses are fragments, not clues
 const CLUE_MAX_LEN = 110;   // clueText truncates beyond this; prefer fits
 const MIN_KEEP = 6000;      // sanity floor — refuse to write a tiny dict
+// Uncommon words at least this long are held back for Hardest (see the
+// difficulty-tier comment in main() for why length is the obscurity signal).
+const HARDEST_MIN_LEN = 10;
 
 /* ------------------------------ CSV parsing ------------------------------ */
 
@@ -654,14 +657,30 @@ function main() {
 
     // Difficulty tiers (generator "Difficulty" slider). Three nested pools:
     //   Easy    = DICTIONARY_EASY            (common everyday words)
-    //   Harder  = every word EXCEPT the scientific terms below (adds countries,
-    //             celebrities, capitals, holidays, historical figures and other
-    //             uncommon words) — the default.
-    //   Hardest = the full dictionary (adds scientific/technical terms).
+    //   Harder  = every word EXCEPT DICTIONARY_HARD below (adds countries,
+    //             celebrities, capitals, holidays, historical figures and
+    //             mid-rarity uncommon words) — the default.
+    //   Hardest = the full dictionary (adds scientific/technical terms AND the
+    //             long, obscure vocabulary).
     // A word is "scientific" when its chosen gloss carries a science/medicine/
-    // formal-science domain tag; only UNCOMMON scientific words are held back
-    // (common words stay accessible at every level). Proper-noun supplements are
-    // kept out of Easy so countries/celebrities first appear at Harder.
+    // formal-science domain tag. Hardest additionally holds back every
+    // uncommon word of HARDEST_MIN_LEN+ letters: outside the common set, the
+    // only reliable obscurity signal in WordNet data is length — long entries
+    // are overwhelmingly technical/specialist vocabulary ("obstipation",
+    // "peristyle"), while short uncommon words ("darter", "moldovan") stay at
+    // Harder as solvable trivia. A previous tier split held back only the 337
+    // domain-tagged scientific terms, making Hardest ≈ Harder (0.44% apart).
+    //
+    // Measured before settling on this split (13×13 fills, 30s budget): the
+    // obscure tail of the dictionary is the fill's scaffolding — long words
+    // fill long runs, and SHORT obscure words carry rare-letter coverage
+    // (q/x/z/j crossings). Holding back short obscure words tanked fill
+    // reliability (0-1 of 8 trials); holding back only the long ones costs a
+    // little (≈5 of 8 at 30s; the default 120s budget absorbs it — 3/3
+    // measured, 9-33s). Do not "extend" the Hardest hold-back to short words.
+    // Only UNCOMMON words are ever held back (common words stay accessible at
+    // every level). Proper-noun supplements are kept out of Easy so
+    // countries/celebrities first appear at Harder.
     const properSupp = new Set(SUPPLEMENTAL_WORDS.map(s => s.w));
     const easyWords = [];
     const hardWords = [];
@@ -670,7 +689,8 @@ function main() {
       const common = preferred.has(w);
       if (sci && !common) { hardWords.push(w); continue; }  // uncommon scientific -> Hardest
       if (properSupp.has(w)) continue;                       // proper noun -> Harder (not Easy)
-      if (common) easyWords.push(w);                         // common -> Easy
+      if (common) { easyWords.push(w); continue; }           // common -> Easy
+      if (w.length >= HARDEST_MIN_LEN) { hardWords.push(w); continue; } // long + uncommon -> Hardest
     }
     easyWords.sort();
     hardWords.sort();
@@ -678,7 +698,8 @@ function main() {
       "// Generated from WordNet 3.0 by build-definitions.js. Difficulty tiers for the\n" +
       "// generator's Difficulty slider (Easy / Harder / Hardest).\n" +
       "// DICTIONARY_EASY: common everyday words (Easy pool).\n" +
-      "// DICTIONARY_HARD: obscure scientific/technical terms, shown only at Hardest.\n" +
+      "// DICTIONARY_HARD: held back for Hardest only — uncommon scientific/technical\n" +
+      "// terms plus long (>= " + HARDEST_MIN_LEN + " letters), obscure vocabulary.\n" +
       "const DICTIONARY_EASY = " + JSON.stringify(easyWords) + ";\n" +
       "const DICTIONARY_HARD = " + JSON.stringify(hardWords) + ";\n";
     fs.writeFileSync(path.join(ROOT_DIR, "dictionary.js"), dictOut);
