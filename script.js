@@ -627,7 +627,7 @@ function buildLatticeAsync(size, budgetMs, level) {
       if (settled) return;
       // worker-bundle.js (the inline-data Blob worker source) is NOT loaded
       // with the page: it now carries the dictionary + difficulty data inline
-      // (~1.7 MB), so it is injected only when the Blob-worker path is needed.
+      // (~2.3 MB), so it is injected only when the Blob-worker path is needed.
       loadBlobWorkerSrc().then((src) => {
         if (settled) return;
         if (!src) {

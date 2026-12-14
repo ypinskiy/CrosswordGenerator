@@ -174,6 +174,64 @@ test("poolForLevel: nested pools Easy ⊂ Harder ⊂ Hardest with the right size
   for (const w of hard) assert.ok(!p1Set.has(w), "Hardest-only word leaked into Harder: " + w);
 });
 
+/* ------------------------------- onProgress ------------------------------- */
+
+test("buildPuzzle: onProgress reports start/final events with monotonic elapsedMs", () => {
+  const words = evalIn(site, "DICTIONARY_WORDS");
+  const events = [];
+  const res = L.buildPuzzle(11, {
+    timeBudgetMs: 10000, rng: mulberry32(11), dictionary: words,
+    onProgress: (p) => events.push(p),
+  });
+  assert.ok(events.length >= 2, "expected at least a start and a final event, got " + events.length);
+  const start = events[0], final = events[events.length - 1];
+  assert.strictEqual(start.stage, "start");
+  assert.strictEqual(start.dictSize, words.length);
+  assert.strictEqual(start.budgetMs, 10000);
+  assert.ok(["solved", "exhausted"].includes(final.stage), "final stage: " + final.stage);
+  // The determinate progress bar consumes these fields.
+  for (const p of events) {
+    assert.ok(typeof p.patterns === "number" && typeof p.attempts === "number");
+    assert.ok(typeof p.elapsedMs === "number");
+    assert.strictEqual(p.size, 11);
+  }
+  for (let i = 1; i < events.length; i++)
+    assert.ok(events[i].elapsedMs >= events[i - 1].elapsedMs, "elapsedMs is monotonic");
+  assert.strictEqual(final.stage, res.puzzle ? "solved" : "exhausted");
+});
+
+/* --------------------------- worker-lattice.js ---------------------------- */
+
+test("file worker: computes the Harder pool from {size, budgetMs, level} alone", () => {
+  // Run worker-lattice.js in a VM with an importScripts stub, exactly as a
+  // browser would load it over HTTP. The message carries no word arrays.
+  const fs = require("fs"), vm = require("vm"), path = require("path");
+  const ROOT = path.join(__dirname, "..");
+  const messages = [];
+  const wsandbox = {
+    console: { log() {}, warn() {}, error() {} },
+    postMessage: (m) => messages.push(m),
+    setTimeout, clearTimeout, Date, Math, JSON, Set, Map, Array, Object,
+    importScripts: (f) => vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), wsandbox, { filename: f }),
+  };
+  wsandbox.self = wsandbox;
+  wsandbox.window = wsandbox;
+  vm.createContext(wsandbox);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "worker-lattice.js"), "utf8"), wsandbox,
+    { filename: "worker-lattice.js" });
+  assert.ok(typeof wsandbox.onmessage === "function", "worker defines self.onmessage");
+  wsandbox.onmessage({ data: { size: 11, budgetMs: 20000, level: 1 } });
+  // Progress forwarding: the worker must relay lattice progress events.
+  assert.ok(messages.some((m) => m.type === "progress"), "worker forwarded progress");
+  const done = messages.find((m) => m.type === "done");
+  assert.ok(done, "worker posted done: " + JSON.stringify(messages.map((m) => m.type)));
+  assert.ok(done.res.puzzle, "Harder-level 11x11 fill succeeded");
+  // The pool was computed worker-side: every word must be in the Harder pool.
+  const harder = new Set(evalIn(site, "Lattice.poolForLevel(1)"));
+  for (const p of done.res.puzzle.placed)
+    assert.ok(harder.has(p.text), "worker placed a Hardest-only word: " + p.text);
+});
+
 /* --------------------------- worker-bundle.js ---------------------------- */
 
 test("worker bundle: builds a puzzle from inline data given only {size, budgetMs, level}", () => {
@@ -197,6 +255,14 @@ test("worker bundle: builds a puzzle from inline data given only {size, budgetMs
   // run it, then run the worker source it produced.
   vm.runInContext(fs.readFileSync(bundlePath, "utf8"), sandbox, { filename: "worker-bundle.js" });
   assert.ok(sandbox.CW_BLOB_WORKER_SRC, "bundle defines CW_BLOB_WORKER_SRC");
+  // Staleness guard: the bundle inlines these files verbatim, so if any of
+  // them changed since the last `npm run bundle`, the bundle no longer
+  // contains them. Catches the classic "forgot to regenerate" mistake.
+  const srcRoot = require("path").join(__dirname, "..");
+  for (const f of ["dictionary.js", "difficulty.js", "lattice.js"]) {
+    assert.ok(sandbox.CW_BLOB_WORKER_SRC.includes(fs.readFileSync(require("path").join(srcRoot, f), "utf8")),
+      "worker-bundle.js is stale (missing current " + f + ") — run: npm run bundle");
+  }
   vm.runInContext(sandbox.CW_BLOB_WORKER_SRC, sandbox, { filename: "blob-worker.js" });
   assert.ok(typeof sandbox.onmessage === "function", "bundle defines self.onmessage");
   // Generous budget: Easy-pool fills usually finish in ~2s, but pattern

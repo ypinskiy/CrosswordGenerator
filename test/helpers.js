@@ -59,6 +59,8 @@ function loadSite(files) {
       querySelector: () => makeEl(), querySelectorAll: () => [],
     },
     URL: { createObjectURL: () => "blob:stub", revokeObjectURL() {} },
+    AbortController: global.AbortController,
+    TextDecoder: global.TextDecoder,
     Blob: function Blob() {},
     Worker: function Worker() { throw new Error("Web Workers are unavailable in the test VM"); },
     setTimeout, clearTimeout, setInterval, clearInterval, queueMicrotask,

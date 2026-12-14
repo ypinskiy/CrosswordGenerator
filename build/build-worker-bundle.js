@@ -13,7 +13,7 @@
  * in: the worker computes its own difficulty pool from just a level number,
  * so nothing but {size, budgetMs, level} crosses postMessage. script.js
  * lazy-loads this file only when the Blob-worker path is needed, so the extra
- * ~1.6 MB never touches the page-load cost of HTTP users.
+ * ~2.3 MB never touches the page-load cost of HTTP users.
  *
  * Re-run after editing lattice.js, dictionary.js, or difficulty.js:
  *   node build/build-worker-bundle.js

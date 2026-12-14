@@ -221,3 +221,130 @@ test("style.css: --muted meets WCAG AA on both page backgrounds", () => {
   // The clue tags must not wash themselves out with opacity.
   assert.ok(!/#clues \.tag[^}]*opacity/.test(css), ".tag should not use opacity");
 });
+
+test("validatePuzzle: warns on an asymmetric white-cell pattern", () => {
+  // A lone across word in row 0 of a 3x3: its 180-degree partners are black.
+  const p = puzzleFromWords([{ text: "CAT", x: 0, y: 0, dir: "A" }], 3, 3);
+  const report = site.validatePuzzle(p);
+  assert.ok(report.warnings.some((w) => w.rule === "asymmetry"),
+    "expected an asymmetry warning, got " + JSON.stringify(report.warnings));
+});
+
+/* --------------------- byte-range happy paths (mocked fetch) --------------------- */
+
+// Builds a sandbox-realm ArrayBuffer from on-disk bytes (DataView in
+// loadRangeIndex requires a same-realm buffer).
+function sandboxBuffer(site, filePath) {
+  const fs = require("fs"), path = require("path");
+  const latin1 = fs.readFileSync(path.join(__dirname, "..", filePath)).toString("latin1");
+  return evalIn(site,
+    "(s => { const u8 = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u8[i] = s.charCodeAt(i); return u8.buffer; })")(latin1);
+}
+
+function resetRangeClues() {
+  const rangeClues = evalIn(site, "rangeClues");
+  rangeClues.indexPromise = null;
+  rangeClues.glosses.clear();
+  return rangeClues;
+}
+
+test("fetchGlossesByRange: pulls exactly the requested glosses via Range slices", async () => {
+  const fs = require("fs"), path = require("path");
+  const binBuf = fs.readFileSync(path.join(__dirname, "..", "definitions.bin"));
+  const idxBuf = sandboxBuffer(site, "definitions-index.bin");
+  const dict = evalIn(site, "DICTIONARY_WORDS");
+  const words = [dict[0], dict[5000], dict[dict.length >> 1], dict[dict.length - 2]];
+  const calls = [];
+  const rangeClues = resetRangeClues();
+  site.fetch = async (url, opts) => {
+    calls.push(url);
+    if (url === "definitions-index.bin")
+      return { ok: true, arrayBuffer: async () => idxBuf };
+    const m = /^bytes=(\d+)-(\d*)$/.exec((opts && opts.headers && opts.headers.Range) || "");
+    assert.ok(m, "expected a Range header, got " + JSON.stringify(opts && opts.headers));
+    const a = Number(m[1]), b = m[2] === "" ? binBuf.length : Number(m[2]) + 1;
+    return { ok: true, status: 206, text: async () => binBuf.toString("utf8", a, b) };
+  };
+  try {
+    await evalIn(site, "fetchGlossesByRange")([...words, "qqzznotaword"]);
+    // Expected glosses straight from the real file.
+    const lines = binBuf.toString("utf8").split("\n");
+    for (const w of words) {
+      const line = lines.find((l) => l.startsWith('"' + w + '":'));
+      assert.ok(line, "word present in definitions.bin: " + w);
+      const gloss = JSON.parse(line.slice(line.indexOf('":') + 2));
+      assert.strictEqual(rangeClues.glosses.get(w), gloss, "gloss for " + w);
+    }
+    assert.strictEqual(rangeClues.glosses.has("qqzznotaword"), false, "unknown word skipped");
+    assert.strictEqual(calls.filter((u) => u === "definitions-index.bin").length, 1, "one index fetch");
+    assert.ok(calls.length <= words.length + 1, "window fetches stay small: " + calls.length);
+  } finally {
+    site.fetch = () => Promise.reject(new Error("network is disabled in tests"));
+    resetRangeClues();
+  }
+});
+
+test("fetchGlossesByRange: a server answering 200 caches the whole file once", async () => {
+  const fs = require("fs"), path = require("path");
+  const binText = fs.readFileSync(path.join(__dirname, "..", "definitions.bin"), "utf8");
+  const idxBuf = sandboxBuffer(site, "definitions-index.bin");
+  const dict = evalIn(site, "DICTIONARY_WORDS");
+  const rangeClues = resetRangeClues();
+  let binFetches = 0;
+  site.fetch = async (url) => {
+    if (url === "definitions-index.bin")
+      return { ok: true, arrayBuffer: async () => idxBuf };
+    binFetches++;
+    return { ok: true, status: 200, text: async () => binText };
+  };
+  try {
+    await evalIn(site, "fetchGlossesByRange")([dict[0], dict[dict.length >> 1]]);
+    assert.ok(rangeClues.glosses.size > 70000, "whole file parsed into cache, got " + rangeClues.glosses.size);
+    assert.strictEqual(rangeClues.glosses.get(dict[0]) != null, true);
+    assert.ok(binFetches >= 1, "the 200 response was used");
+  } finally {
+    site.fetch = () => Promise.reject(new Error("network is disabled in tests"));
+    resetRangeClues();
+  }
+});
+
+test("lookupGloss: prefers the range cache, then embedded chunks", () => {
+  // Chunks are keyed by first letter: CW_DEF_CHUNKS[z] = { word: gloss, ... }.
+  evalIn(site, "CW_DEF_CHUNKS.z = { zzword: 'an embedded chunk gloss' };");
+  const lookupGloss = evalIn(site, "lookupGloss");
+  assert.strictEqual(lookupGloss("zzword"), "an embedded chunk gloss");
+  const rangeClues = evalIn(site, "rangeClues");
+  rangeClues.glosses.set("zzword", "a range-fetched gloss");
+  assert.strictEqual(lookupGloss("zzword"), "a range-fetched gloss", "range cache wins");
+  assert.strictEqual(lookupGloss("neverheardofit"), null);
+  rangeClues.glosses.clear();
+  evalIn(site, "delete CW_DEF_CHUNKS.z;");
+});
+
+/* --------------------------- determinate progress bar --------------------------- */
+
+test("updateBuildProgress: bar width tracks elapsed-vs-budget, clamped to 2-99%", () => {
+  const fill = site.document.getElementById("progressFill");
+  evalIn(site, "buildBudgetMs = 1000;");
+  evalIn(site, "updateBuildProgress({ elapsedMs: 250 });");
+  assert.strictEqual(fill.style.width, "25%");
+  evalIn(site, "updateBuildProgress({ elapsedMs: 0 });");
+  assert.strictEqual(fill.style.width, "2%", "never fully empty");
+  evalIn(site, "updateBuildProgress({ elapsedMs: 5000 });");
+  assert.strictEqual(fill.style.width, "99%", "never fully full before the result");
+  // No budget set (e.g. before the first generate) -> leave the bar alone.
+  evalIn(site, "buildBudgetMs = 0; updateBuildProgress({ elapsedMs: 250 });");
+  assert.strictEqual(fill.style.width, "99%");
+});
+
+/* --------------------------- poolForLevel fallbacks --------------------------- */
+
+test("poolForLevel: falls back to the full dictionary when difficulty data is missing", () => {
+  // The file worker tolerates difficulty.js being absent (importScripts in a
+  // try/catch); the pools must then all be the full dictionary.
+  const bare = loadSite(["dictionary.js", "lattice.js"]);
+  const all = evalIn(bare, "DICTIONARY_WORDS");
+  const poolForLevel = evalIn(bare, "Lattice.poolForLevel");
+  for (const level of [0, 1, 2])
+    assert.strictEqual(poolForLevel(level), all, "level " + level);
+});

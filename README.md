@@ -3,8 +3,11 @@
 A fully client-side American-style crossword generator. It designs a symmetric
 black/white skeleton, then backtracking-fills every slot from an embedded,
 **offline 76,974-word dictionary** (WordNet 3.0 + curated supplements). Every
-answer carries a real, **leak-free** definition, so generating a puzzle makes
-**zero network calls**.
+answer carries a real, **leak-free** definition stored alongside the site, so
+generating a puzzle needs **no external network**: over HTTP the app slices just
+the ~70 exact glosses a puzzle uses (~100 KB) out of `definitions.bin` with
+byte-range requests; over `file://` it loads the needed per-letter clue chunks
+from disk.
 
 The deep design write-up (generator internals, curation rules, difficulty
 tiers, history) lives in [`build/PLAN.md`](build/PLAN.md). This README covers
@@ -50,7 +53,7 @@ package.json    npm scripts
 | `chunks/def-<letter>.js` | Word → gloss clues by first letter — the `file://` fallback, loaded on demand (generated) |
 | `definitions.bin` + `definitions-index.bin` | The same clues as offset-indexed lines; over HTTP a puzzle fetches just its ~70 exact glosses with `Range` requests (~100 KB, generated) |
 | `abbreviations.js` | Words tagged `abbr.` (generated) |
-| `difficulty.js` | Easy/Hard word pools (generated) |
+| `difficulty.js` | Easy/Harder/Hardest word pools (generated) |
 
 The four `dictionary*/definitions/abbreviations/difficulty` files and
 `worker-bundle.js` are **generated** — edit the `build/` scripts, not these.
@@ -97,7 +100,11 @@ so regenerate it whenever any of those change: `npm run bundle`.
 `npm test` runs the suite in `test/`. It loads the site's browser JavaScript into
 an isolated VM with DOM stubs (`test/helpers.js`), so the pure logic — the lattice
 generator and `script.js`'s DOM-free helpers — is unit-testable in Node without a
-browser. The clue chunks under `chunks/` are deliberately not loaded (only the
-generate path uses them).
+browser. Coverage includes the worker message contract (workers receive only
+`{size, budgetMs, level}` and compute their own difficulty pool), the byte-range
+clue fetcher against the real `definitions.bin`/`definitions-index.bin` (with a
+mocked `fetch`), a staleness guard for the generated `worker-bundle.js`, and a
+WCAG contrast check on `style.css`. The clue chunks under `chunks/` are
+deliberately not loaded (only the generate path uses them).
 
 To run a single file: `node --test test/lattice.test.js`.
