@@ -1,0 +1,15 @@
+{
+  "name": "crossword-generator",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Client-side American-style crossword generator with an offline, leak-free 76,974-word dictionary.",
+  "scripts": {
+    "build": "node build/build-definitions.js",
+    "bundle": "node build/build-worker-bundle.js",
+    "verify": "node build/verify-definitions.js",
+    "test": "node --test test/"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
