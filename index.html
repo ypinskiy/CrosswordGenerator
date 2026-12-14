@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Crossword Generator</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div id="appUI">
+  <h1>Crossword Generator</h1>
+  <div class="subtitle">Fixed-grid lattice generator: a symmetric grid design, backtracking-filled from a 77,000-word dictionary with embedded definitions.</div>
+
+  <div id="settings">
+    <div class="field">
+      <label for="gridSize" title="Grid dimensions. 15×15 is the standard daily-puzzle size; 13×13 is harder to fill; 11×11 is a quick puzzle.">Grid size</label>
+      <select id="gridSize">
+        <option value="11">11×11 (quick)</option>
+        <option value="13">13×13 (harder fill)</option>
+        <option value="15" selected>15×15 (standard)</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="timeBudget" title="Total time the generator may spend sampling symmetric patterns and backtracking fills. A larger timeout raises the success chance for 13×13 grids.">Build Timeout (seconds)</label>
+      <input type="number" id="timeBudget" min="5" max="600" step="5" value="120">
+    </div>
+    <div class="field diff-field">
+      <label for="difficulty" title="Easy: common everyday words only. Harder: adds countries, celebrities, capitals, holidays, historical figures and uncommon words. Hardest: also adds scientific and technical terms.">Difficulty</label>
+      <input type="range" id="difficulty" min="0" max="2" step="1" value="1" aria-valuetext="Harder">
+      <div class="diff-scale" id="difficultyScale">
+        <span data-v="0">Easy</span><span data-v="1" class="active">Harder</span><span data-v="2">Hardest</span>
+      </div>
+    </div>
+    <label class="check"><input type="checkbox" id="showAnswers"> Show answers on screen</label>
+    <label class="check"><input type="checkbox" id="answerKey"> Answer key in printout</label>
+    <button id="generateBtn">Generate Crossword</button>
+  </div>
+
+  <div id="status"></div>
+
+  <div id="loading" hidden>
+    <div class="progress-track"><div class="progress-fill"></div></div>
+  </div>
+
+  <div id="puzzleArea" hidden>
+    <div>
+      <div id="grid"></div>
+      <div id="skipNote"></div>
+      <div style="margin-top:12px; display:flex; gap:10px; flex-wrap:wrap;">
+        <button id="printBtn" class="secondary">Printer-Friendly Version</button>
+        <button id="toggleAnswersBtn" class="secondary">Hide Answers</button>
+      </div>
+    </div>
+    <div id="clues"></div>
+  </div>
+</div>
+
+<div id="printView"></div>
+
+  <script src="dictionary.js"></script>
+  <script src="definitions.js"></script>
+  <script src="abbreviations.js"></script>
+  <script src="difficulty.js"></script>
+  <script src="lattice.js"></script>
+  <script src="worker-bundle.js"></script>
+  <script src="script.js"></script>
+</body>
+</html>

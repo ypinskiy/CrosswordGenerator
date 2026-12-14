@@ -1,0 +1,148 @@
+:root {
+    --cell: 34px;
+    --accent: #2563eb;
+    --accent-dark: #1e40af;
+    --bg: #f3f4f6;
+    --panel: #ffffff;
+    --border: #d1d5db;
+    --text: #111827;
+    --muted: #6b7280;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: var(--bg); color: var(--text);
+    margin: 0; padding: 24px;
+  }
+  h1 { margin: 0 0 4px; font-size: 1.6rem; }
+  .subtitle { color: var(--muted); margin-bottom: 20px; }
+
+  /* ---------- Settings panel ---------- */
+  #settings {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; padding: 18px 20px; margin-bottom: 16px;
+    display: flex; flex-wrap: wrap; gap: 18px 28px; align-items: flex-end;
+  }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field label { font-size: .8rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+  .field input[type="text"] {
+    padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px;
+    font-size: .95rem; width: 200px;
+  }
+  .field input[type="range"] { width: 180px; accent-color: var(--accent); }
+  /* Difficulty slider: three-stop track with Easy/Harder/Hardest labels under it. */
+  .diff-field { min-width: 200px; }
+  .diff-scale {
+    display: flex; justify-content: space-between; width: 180px;
+    font-size: .72rem; color: var(--muted); margin-top: 3px; user-select: none;
+  }
+  .diff-scale span { transition: color .15s ease, font-weight .15s ease; }
+  .diff-scale span.active { color: var(--accent); font-weight: 700; }
+  .field input[type="number"] {
+    padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px;
+    width: 70px; font-size: .95rem;
+  }
+  .field .value { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .check { display: flex; align-items: center; gap: 8px; font-size: .92rem; padding-bottom: 6px; }
+  .check input { width: 16px; height: 16px; accent-color: var(--accent); }
+
+  button {
+    background: var(--accent); color: #fff; border: none; border-radius: 8px;
+    padding: 10px 22px; font-size: .95rem; font-weight: 600; cursor: pointer;
+  }
+  button:hover { background: var(--accent-dark); }
+  button:disabled { background: #9ca3af; cursor: not-allowed; }
+  button.secondary { background: #fff; color: var(--accent); border: 1px solid var(--accent); }
+  button.secondary:hover { background: #eff6ff; }
+
+  #status { min-height: 22px; font-size: .9rem; color: var(--muted); margin: 6px 0 4px; }
+  #status.error { color: #b91c1c; font-weight: 600; }
+
+  /* ---------- Loading indicator ---------- */
+  #loading { display: flex; align-items: center; gap: 14px; margin: 6px 0 14px; }
+  #loading[hidden] { display: none; }
+  .progress-track {
+    flex: 1; max-width: 420px; height: 8px;
+    background: #e5e7eb; border-radius: 999px; overflow: hidden;
+  }
+  .progress-fill {
+    width: 40%; height: 100%; background: var(--accent);
+    border-radius: 999px; animation: slide 1.2s ease-in-out infinite;
+  }
+  @keyframes slide {
+    0% { margin-left: -40%; }
+    100% { margin-left: 100%; }
+  }
+
+  /* ---------- Puzzle ---------- */
+  #puzzleArea { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; }
+  #grid {
+    display: grid; gap: 0; background: var(--panel);
+    border: 2px solid var(--text); user-select: none;
+  }
+  .cell {
+    width: var(--cell); height: var(--cell); position: relative;
+    border: 1px solid #9ca3af; background: #fff;
+  }
+  .cell.block { background: #111827; border-color: #111827; }
+  .cell .num {
+    position: absolute; top: 1px; left: 2px;
+    font-size: .58rem; line-height: 1; color: #374151; font-weight: 600;
+  }
+  .cell .letter {
+    position: absolute; inset: 0; display: flex; align-items: center;
+    justify-content: center; font-size: 1rem; font-weight: 700; text-transform: uppercase;
+  }
+  body.hide-answers .cell .letter { visibility: hidden; }
+
+  #clues { max-width: 560px; flex: 1 1 320px; }
+  #clues h2 { font-size: 1.05rem; margin: 10px 0 6px; border-bottom: 2px solid var(--text); padding-bottom: 3px; }
+  #clues ul { margin: 0; padding-left: 0; list-style: none; }
+  #clues li { margin-bottom: 5px; font-size: .93rem; line-height: 1.35; display: flex; gap: 8px; }
+  #clues .cnum { min-width: 26px; flex: none; font-weight: 700; text-align: right; }
+  #clues .len { color: var(--muted); font-size: .8rem; }
+  #clues .tag {
+    color: var(--muted); font-size: .72rem; margin-left: 6px;
+    border: 1px solid currentColor; border-radius: 8px; padding: 0 6px;
+    white-space: nowrap; opacity: .85;
+  }
+
+  #skipNote { font-size: .85rem; color: #92400e; margin-top: 12px; }
+
+  /* ---------- Printable view ---------- */
+  #printView { display: none; }
+  body.print-mode #appUI { display: none; }
+  body.print-mode #printView { display: block; }
+  #printView h1 { font-size: 1.4rem; }
+  .print-meta { color: var(--muted); font-size: .9rem; margin-bottom: 16px; }
+  .print-grid { border-collapse: collapse; margin-bottom: 24px; }
+  .print-grid td {
+    width: 30px; height: 30px; border: 1px solid #000; position: relative;
+    padding: 0; text-align: center; vertical-align: top;
+  }
+  .print-grid td.block { background: #000; }
+  .print-grid td .num { font-size: .55rem; position: absolute; top: 0; left: 2px; }
+  .print-grid td .letter { font-size: .95rem; font-weight: 700; line-height: 30px; text-transform: uppercase; }
+  .print-clues { display: flex; gap: 48px; }
+  .print-clues div { flex: 1; }
+  .print-clues h2 { font-size: 1rem; border-bottom: 1px solid #000; padding-bottom: 2px; }
+  .print-clues ul { padding-left: 0; list-style: none; margin: 6px 0 0; }
+  .print-clues li { font-size: .85rem; margin-bottom: 4px; display: flex; gap: 6px; }
+  .print-clues .cnum { min-width: 22px; flex: none; font-weight: 700; text-align: right; }
+  .print-clues .len { color: var(--muted); font-size: .8rem; }
+  .print-clues .tag {
+    color: #444; font-size: .68rem; margin-left: 6px;
+    border: 1px solid #444; border-radius: 8px; padding: 0 5px;
+    white-space: nowrap;
+  }
+  .answer-key { margin-top: 28px; page-break-before: always; }
+  .answer-key h2 { font-size: 1.1rem; }
+  .answer-key ul { column-count: 3; font-size: .85rem; }
+  #printToolbar { margin-bottom: 18px; display: flex; gap: 10px; }
+
+  @media print {
+    body { padding: 0; background: #fff; }
+    #printToolbar, #printToolbar * { display: none !important; }
+    .print-grid td { width: 26px; height: 26px; }
+    .print-grid td .letter { line-height: 26px; }
+  }

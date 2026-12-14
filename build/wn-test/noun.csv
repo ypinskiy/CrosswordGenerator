@@ -1,0 +1,13 @@
+synset_id,lex_id,word,lemma_offset,gloss
+00001234-n,1,house,0,"a building where people live, usually for one family"
+00001234-n,2,home,0,"a building where people live, usually for one family"
+00005678-n,1,water,0,"the substance that comprises the matrix of most cells"
+00009999-n,1,run,0,"the act of running or the duration of something"
+00007777-n,1,city,0,"a large and permanent human settlement"
+00008888-n,1,matter,0,"substance in general, as opposed to spirit or mind"
+00006666-n,1,circ,0,"a circular reference to circ itself in a loop"
+00004444-n,1,Milano,0,"a city in northern Italy"
+00003333-n,1,tokelong,0,"a gloss that is definitely longer than one hundred and ten characters in length so that the picker should skip it in favor of a shorter sense"
+00003333-n,2,tokelong,0,"a short sense"
+00003334-n,1,table,0,"a piece of furniture with a flat top and one or more legs, used as a surface for eating or writing on, and so on"
+00003334-n,2,table,0,"a set of things that form a pattern"

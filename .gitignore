@@ -1,0 +1,19 @@
+# Dependencies
+node_modules/
+
+# Tooling / test artifacts
+.playwright-cli/
+*.log
+
+# Large external WordNet distribution — download separately (see build/PLAN.md).
+# The generated dictionary files at the project root ARE committed so the site
+# runs with no build step; these raw inputs are only needed to rebuild them.
+build/WordNet-3.0/
+build/WordNet-3.0.tar.gz
+
+# Legacy fetch cache (fetch-definitions.js — superseded by the WordNet build)
+build/definitions-cache.json
+
+# OS / editor cruft
+.DS_Store
+Thumbs.db
