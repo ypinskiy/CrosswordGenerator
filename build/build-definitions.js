@@ -53,6 +53,24 @@ const MIN_KEEP = 6000;      // sanity floor — refuse to write a tiny dict
 // difficulty-tier comment in main() for why length is the obscurity signal).
 const HARDEST_MIN_LEN = 10;
 
+// WordNet stores some abbreviation forms in MIXED case — Jan, Nov, Mon, Esq —
+// so the all-caps detector (which tags SSA/NASA-style initialisms) cannot see
+// them. Reported bug: the clue "the month following October and preceding
+// December" with answer NOV carried no "abbr." tag. The forms below are
+// hand-curated (WordNet 3.0 is frozen; a generic mixed-case-prefix detector
+// was evaluated and rejected — it yields ~220 candidates, most of them
+// coincidental prefixes like hero→heron, moon→moonlight, set→Seth).
+// Each entry was verified to be a kept dictionary word whose SELECTED gloss
+// is the abbreviation sense. Deliberately excluded, gloss collisions: mar
+// ("make imperfect"), wed ("take in marriage"), sun ("the star...") keep
+// their everyday senses. (jun/jul/may have no WordNet short form; Thursday's
+// form "Th" is 2 letters, below the dictionary's 3-letter minimum.)
+const CURATED_ABBREVIATIONS = new Set([
+  "jan", "feb", "apr", "aug", "sep", "sept", "oct", "nov", "dec", // months
+  "mon", "tues", "fri", "sat",                                       // weekdays
+  "esq",                                                             // Esquire
+]);
+
 /* ------------------------------ CSV parsing ------------------------------ */
 
 // Minimal RFC-4180-style parser (glosses contain commas and quotes).
@@ -496,6 +514,15 @@ function main() {
     if (e.abbr) abbreviations.add(w);
   }
 
+  // Mixed-case abbreviation forms (months, weekdays, Esq) — see
+  // CURATED_ABBREVIATIONS. Added before the supplement merge so a future
+  // supplement override can still clear the tag; warn if a curated word is
+  // no longer kept (gloss selection could shift in a future data change).
+  for (const w of CURATED_ABBREVIATIONS) {
+    if (kept.has(w)) abbreviations.add(w);
+    else console.warn("  [curated abbr] " + w + " is no longer a kept word — not tagged");
+  }
+
   const curatedCount = kept.size;
   const { recovered, families } = recoverInflections(kept, universe, excMap);
 
@@ -650,7 +677,9 @@ function main() {
       "// Generated from WordNet 3.0 by build-definitions.js. Lowercased dictionary\n" +
       "// words that are themselves spelled in ALL CAPS in WordNet (acronyms and\n" +
       "// initialisms, e.g. SSA, NASA, FBI) AND whose embedded clue is that acronym\n" +
-      "// sense. Used to tag those clues as abbreviations. Related symbols sharing a\n" +
+      "// sense, plus hand-curated mixed-case abbreviation forms WordNet stores\n" +
+      "// lowercase-looking (jan, nov, mon, esq — see CURATED_ABBREVIATIONS).\n" +
+      "// Used to tag those clues as abbreviations. Related symbols sharing a\n" +
       "// synset (chemical O/H2O, compass E/N, postal AL/TX) and look-alike common\n" +
       "// words (cat, ice, pie) are intentionally excluded.\n" +
       "const DICTIONARY_ABBREVIATIONS = " + JSON.stringify(abbrWords) + ";\n";

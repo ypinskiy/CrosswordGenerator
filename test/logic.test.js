@@ -348,3 +348,36 @@ test("poolForLevel: falls back to the full dictionary when difficulty data is mi
   for (const level of [0, 1, 2])
     assert.strictEqual(poolForLevel(level), all, "level " + level);
 });
+
+/* ------------------- abbreviation tagging (mixed-case forms) ------------------- */
+
+test("DICTIONARY_ABBREVIATIONS: includes the curated mixed-case abbreviations", () => {
+  // WordNet stores month/weekday/Esquire abbreviations in MIXED case (Jan,
+  // Nov, Mon), so the all-caps detector missed them. User-reported bug: the
+  // clue "the month following October and preceding December" with answer
+  // NOV carried no "abbr." tag.
+  const abbrs = new Set(evalIn(site, "DICTIONARY_ABBREVIATIONS"));
+  for (const w of ["jan", "feb", "apr", "aug", "sep", "sept", "oct", "nov", "dec",
+                   "mon", "tues", "fri", "sat", "esq"])
+    assert.ok(abbrs.has(w), "curated abbreviation missing: " + w);
+});
+
+test("clueTags: tags the NOV clue as an abbreviation", () => {
+  const tags = site.clueTags({ text: "nov" });
+  assert.ok(tags.includes("abbr."), "expected an abbr. tag for nov, got " + JSON.stringify(tags));
+});
+
+test("DICTIONARY_ABBREVIATIONS: everyday-sense collisions stay untagged", () => {
+  // These words ARE in the dictionary, but their embedded gloss is an everyday
+  // sense (mar = "make imperfect", wed = "take in marriage", sun = "the star"),
+  // not the abbreviation sense — tagging them would mis-tag ordinary clues.
+  const abbrs = new Set(evalIn(site, "DICTIONARY_ABBREVIATIONS"));
+  for (const w of ["mar", "wed", "sun"])
+    assert.ok(!abbrs.has(w), "collision word must not be tagged: " + w);
+});
+
+test("DICTIONARY_ABBREVIATIONS: every tagged word is a dictionary word", () => {
+  const dict = new Set(evalIn(site, "DICTIONARY_WORDS"));
+  for (const w of evalIn(site, "DICTIONARY_ABBREVIATIONS"))
+    assert.ok(dict.has(w), "abbr.-tagged word not in the dictionary: " + w);
+});

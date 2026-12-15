@@ -23,7 +23,7 @@ needed per-letter clue chunks from disk.
 | Generator | Lattice: symmetric pattern design + backtracking fill |
 | Grid sizes | 11×11, 13×13, 15×15 (default) |
 | Difficulty | Easy / Harder / Hardest — nested word pools (24,218 / 56,185 / 76,974) |
-| Clue tags | Answers flagged `abbr.` (394 acronym-sense words) or `multiple words` |
+| Clue tags | Answers flagged `abbr.` (408 acronym-sense words) or `multiple words` |
 | Network at generation | Just the clue payload — ~70 exact glosses via HTTP byte-range slices (`definitions.bin`) |
 | Dictionary build | `node build/build-definitions.js --wn <WordNet>` (fully offline) |
 
@@ -63,8 +63,10 @@ needed per-letter clue chunks from disk.
   clues in one batch of small reads (~100 KB), cached for the session. Servers
   that ignore `Range` (200 responses) get the whole body parsed once, which
   caches everything.
-- **`abbreviations.js`** — `DICTIONARY_ABBREVIATIONS` (394 words whose WordNet
-  gloss is an ALL-CAPS acronym sense). Drives the `abbr.` clue tag. Generated.
+- **`abbreviations.js`** — `DICTIONARY_ABBREVIATIONS` (408 words: the 394 whose
+  WordNet gloss is an ALL-CAPS acronym sense, plus 14 hand-curated mixed-case
+  abbreviations WordNet stores lowercase-looking — `jan`, `nov`, `mon`, `esq`,
+  see `CURATED_ABBREVIATIONS`). Drives the `abbr.` clue tag. Generated.
 - **`difficulty.js`** — `DICTIONARY_EASY` (24,218 common words) and
   `DICTIONARY_HARD` (20,789 words held back for Hardest: obscure
   scientific/technical terms plus every uncommon word of ≥ 10 letters). Drives
@@ -168,11 +170,18 @@ back short obscure words collapsed reliability (0–1 of 8 trials); holding back
 only the long ones costs a little (≈5 of 8), which the default 120s budget
 absorbs (3/3 measured, 9–33s). See the tier comment in `build-definitions.js`.
 
-**Clue tags (`abbreviations.js`).** 394 dictionary words are ALL-CAPS
-acronyms/abbreviations (e.g. `abc`, `abs`, `adhd`) whose WordNet gloss verifies
-the acronym sense; they are tagged `abbr.` after the clue — but only when the
-shown clue is that acronym sense, so look-alikes like `cat`/`ice` are not
-mis-tagged. Answers containing a space are tagged `multiple words`.
+**Clue tags (`abbreviations.js`).** 408 dictionary words are tagged `abbr.`
+after the clue: 394 are ALL-CAPS acronyms/initialisms (e.g. `abc`, `abs`,
+`adhd`) whose WordNet gloss verifies the acronym sense, plus 14 hand-curated
+mixed-case abbreviations WordNet stores lowercase-looking — the month and
+weekday clippings (`jan`, `feb`, `apr`, `aug`, `sep`, `sept`, `oct`, `nov`,
+`dec`, `mon`, `tues`, `fri`, `sat`) and `esq`. (Reported bug: the clue "the
+month following October and preceding December" with answer NOV carried no tag,
+because WordNet spells the form "Nov", not "NOV", so the all-caps detector
+missed it.) Tags apply only when the shown clue is the abbreviation sense, so
+look-alikes and gloss collisions stay untagged — `cat`/`ice`, and `mar`
+("make imperfect"), `wed` ("take in marriage"), `sun` ("the star") keep their
+everyday senses. Answers containing a space are tagged `multiple words`.
 
 **Supplements (`supplemental-words.js`).** WordNet's proper-noun glosses often
 self-reference and are dropped by the leak check ("…split into East *Germany* and
