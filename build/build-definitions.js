@@ -558,10 +558,24 @@ function main() {
 
   // Preferred (common) words: supplements, frequency-universe members, or
   // semantic-concordance-tagged words. The fill tries these first.
+  //
+  // The semantic-concordance tag is a WEAK commonness signal and must not
+  // promote a long word. The SC corpus is small and technical, so obscure
+  // specialist vocabulary collects stray tags ("rhinotracheitis", a veterinary
+  // disease, is tagged twice) — and tag counts do not rank commonness (the
+  // common "correspondingly" is tagged once, the obscure "academicianship"
+  // also once), so no threshold separates them. Length IS this build's reliable
+  // obscurity signal, and long entries are overwhelmingly technical. So a stray
+  // tag may only make a SHORT word (< HARDEST_MIN_LEN) common; a long word needs
+  // frequency-universe backing to reach Easy. Short obscure words are solvable
+  // trivia (they stay at Harder); long ones are the specialist vocabulary the
+  // Hardest tier exists to hold back. Without this cap, terms like
+  // rhinotracheitis/hemiascomycetes leak into Easy/Harder.
   const universeSet = new Set(universe);
   for (const w of kept.keys()) {
     if (preferred.has(w)) continue;
     if (universeSet.has(w)) { preferred.add(w); continue; }
+    if (w.length >= HARDEST_MIN_LEN) continue; // long: frequency universe only
     const glosses = glossesByWord.get(w);
     if (glosses && glosses.some(e => (e.tag || 0) > 0)) preferred.add(w);
   }

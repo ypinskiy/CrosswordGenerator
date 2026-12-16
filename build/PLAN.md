@@ -22,7 +22,7 @@ needed per-letter clue chunks from disk.
 | Clues | 76,974 embedded definitions (WordNet glosses), leak-free by construction |
 | Generator | Lattice: symmetric pattern design + backtracking fill |
 | Grid sizes | 11×11, 13×13, 15×15 (default) |
-| Difficulty | Easy / Harder / Hardest — nested word pools (24,218 / 56,185 / 76,974) |
+| Difficulty | Easy / Harder / Hardest — nested word pools (21,523 / 53,490 / 76,974) |
 | Clue tags | Answers flagged `abbr.` (408 acronym-sense words) or `multiple words` |
 | Network at generation | Just the clue payload — ~70 exact glosses via HTTP byte-range slices (`definitions.bin`) |
 | Dictionary build | `node build/build-definitions.js --wn <WordNet>` (fully offline) |
@@ -48,7 +48,7 @@ needed per-letter clue chunks from disk.
 ### Runtime (loaded by `index.html`, in order)
 
 - **`dictionary.js`** — `DICTIONARY_WORDS` (76,974), `DICTIONARY_FAMILIES`
-  (9,541 word→lemma), `DICTIONARY_PREFERRED` (24,276). Generated.
+  (9,541 word→lemma), `DICTIONARY_PREFERRED` (21,581). Generated.
 - **`chunks/def-<letter>.js`** — clue definitions (word → gloss; 76,974 entries,
   ~5.4 MB total) split into 26 per-first-letter chunk files. Generated; each
   chunk registers its slice on `globalThis.CW_DEF_CHUNKS`. The **`file://`
@@ -67,8 +67,8 @@ needed per-letter clue chunks from disk.
   WordNet gloss is an ALL-CAPS acronym sense, plus 14 hand-curated mixed-case
   abbreviations WordNet stores lowercase-looking — `jan`, `nov`, `mon`, `esq`,
   see `CURATED_ABBREVIATIONS`). Drives the `abbr.` clue tag. Generated.
-- **`difficulty.js`** — `DICTIONARY_EASY` (24,218 common words) and
-  `DICTIONARY_HARD` (20,789 words held back for Hardest: obscure
+- **`difficulty.js`** — `DICTIONARY_EASY` (21,523 common words) and
+  `DICTIONARY_HARD` (23,484 words held back for Hardest: obscure
   scientific/technical terms plus every uncommon word of ≥ 10 letters). Drives
   the Difficulty slider's word pools via `Lattice.poolForLevel`. Generated.
 - **`lattice.js`** — the generator (`window.Lattice`): `designGrid`, `fillGrid`,
@@ -140,19 +140,26 @@ or irregular inflections (ran / mice, via WordNet's exception lists). A clue can
 never give away its solution. `verify-definitions.js` re-checks this on every
 build (currently **0 missing definitions, 0 leaking clues**).
 
-**Preferred bias.** The fill tries `DICTIONARY_PREFERRED` words first (24,276:
-frequency-universe members, semantic-concordance-tagged words, and all
+**Preferred bias.** The fill tries `DICTIONARY_PREFERRED` words first (21,581:
+frequency-universe members, semantic-concordance-tagged *short* words, and all
 supplements) and falls back to the full dictionary only when letter constraints
 demand it. This keeps answers recognizable (~60% of placed words are preferred).
+The semantic-concordance tag is a weak commonness signal — the SC corpus is small
+and technical, so specialist terms collect stray tags (`rhinotracheitis`, a
+veterinary disease, is tagged twice) and tag counts do not rank commonness (the
+common `correspondingly` is tagged once, the obscure `academicianship` also once)
+— so it promotes only words under 10 letters; a long word needs
+frequency-universe backing to count as common. This keeps obscure long technical
+vocabulary out of the Easy/Harder pools.
 
 **Family map.** `DICTIONARY_FAMILIES` (word→lemma, 9,541 entries) lets the fill
 avoid morphological duplicates — it will never place both RUN and RAN, for
 example.
 
 **Difficulty tiers (`difficulty.js`).** The Difficulty slider picks a nested word
-pool: **Easy** uses `DICTIONARY_EASY` (24,218 common everyday words); **Harder**
-uses the full dictionary minus `DICTIONARY_HARD` (56,185 — everything except the
-Hardest hold-backs); **Hardest** uses all 76,974. `DICTIONARY_HARD` (20,789)
+pool: **Easy** uses `DICTIONARY_EASY` (21,523 common everyday words); **Harder**
+uses the full dictionary minus `DICTIONARY_HARD` (53,490 — everything except the
+Hardest hold-backs); **Hardest** uses all 76,974. `DICTIONARY_HARD` (23,484)
 holds back, for Hardest only: uncommon scientific/technical terms (WordNet
 domain-tagged glosses) **plus** every uncommon word of ≥ 10 letters — outside
 the common set, length is the only reliable obscurity signal in WordNet data,
@@ -241,7 +248,7 @@ leaks.
 | 13×13 | variable — hardest | ~56 | ~30 | run-to-run variance; use a larger budget |
 | 15×15 | ~90% (~12–20s) | ~73 | ~42 | standard daily size |
 
-The thinner Harder pool (56,185 words) makes 13×13 fills a little slower —
+The thinner Harder pool (53,490 words) makes 13×13 fills a little slower —
 ≈5 of 8 succeed within 30 s — but the default 120 s UI budget absorbs it
 (3/3 measured, 9–33 s). See *Why only long words are held back* above.
 

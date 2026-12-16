@@ -174,6 +174,40 @@ test("poolForLevel: nested pools Easy ⊂ Harder ⊂ Hardest with the right size
   for (const w of hard) assert.ok(!p1Set.has(w), "Hardest-only word leaked into Harder: " + w);
 });
 
+/* ---------------- difficulty-tier commonness invariants ---------------- */
+
+test("difficulty data: long Easy words are frequency-universe-backed", () => {
+  // Regression guard for the rhinotracheitis/hemiascomycetes report. The
+  // semantic-concordance tag is a weak commonness signal — the SC corpus is
+  // small and technical, so specialist terms collect stray tags ("rhinotracheitis",
+  // a veterinary disease, is tagged twice) — so build-definitions.js only lets it
+  // promote SHORT words. A long word (>= HARDEST_MIN_LEN) reaches DICTIONARY_EASY
+  // only with frequency-universe backing. Pin that invariant so obscure
+  // specialist vocabulary cannot leak back into the Easy pool.
+  const fs = require("fs");
+  const path = require("path");
+  const HARDEST_MIN_LEN = 10; // mirrors build-definitions.js
+  const easy = evalIn(site, "DICTIONARY_EASY");
+  const freqSrc = fs.readFileSync(path.join(__dirname, "..", "build", "dictionary-frequency.js"), "utf8");
+  const freq = new Set(JSON.parse(freqSrc.match(/const DICTIONARY_WORDS = (\[[\s\S]*?\]);/)[1]));
+  const unbacked = easy.filter((w) => w.length >= HARDEST_MIN_LEN && !freq.has(w));
+  // strictEqual on length, not deepStrictEqual: `easy` comes from the VM realm,
+  // and a cross-realm array is never deepStrictEqual to a host-literal [].
+  assert.strictEqual(unbacked.length, 0,
+    "long Easy words must be frequency-universe-backed; unbacked: " + unbacked.slice(0, 20).join(", "));
+});
+
+test("difficulty data: the reported obscure terms stay out of Easy and Harder", () => {
+  // The two words from the bug report must not appear in Easy or the Harder
+  // (medium) pool. Holds whether or not they remain in the dictionary at all.
+  const easy = new Set(evalIn(site, "DICTIONARY_EASY"));
+  const harder = new Set(L.poolForLevel(1));
+  for (const w of ["rhinotracheitis", "hemiascomycetes"]) {
+    assert.ok(!easy.has(w), w + " leaked back into the Easy pool");
+    assert.ok(!harder.has(w), w + " leaked back into the Harder (medium) pool");
+  }
+});
+
 /* ------------------------------- onProgress ------------------------------- */
 
 test("buildPuzzle: onProgress reports start/final events with monotonic elapsedMs", () => {
