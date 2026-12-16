@@ -115,10 +115,16 @@ root holds only the files the site loads. Run these from the project root.
 - **`verify-definitions.js`** — QA: confirms every dictionary word has a
   definition, that no gloss leaks its own answer, and that the byte-range
   index/sample offsets and range slicing agree with the dictionary.
-- **`dictionary-frequency.js`** — a 19,441-word frequency universe
-  (google-10000 20k+10k lists + the app's fallback words). Defines the
-  `DICTIONARY_PREFERRED` "common words" subset; it is a snapshot of the original
-  v2 dictionary and is not loaded by the page.
+- **`dictionary-frequency.js`** — a 32,310-word frequency universe: the
+  google-10000 baseline merged with two open-licensed frequency sources
+  (`words/subtlex-word-frequencies`, ISC; `hermitdave/FrequencyWords` en_50k,
+  CC-BY-SA-4.0). Defines the `DICTIONARY_PREFERRED` "common words" subset; it
+  is not loaded by the page.
+- **`fetch-frequency.js`** — regenerates `dictionary-frequency.js` by merging
+  the google-10000 baseline with subtlex + hermitdave. New words are kept to
+  3–15 letters and validated against the WordNet vocabulary; per-source count
+  thresholds keep rare words out. Flags `--dry-run` / `--refresh`; thresholds
+  via `SUBTLEX_MIN` / `HERM_MIN` env vars; downloads cache in `frequency-cache/`.
 - **`wn-test/`** — WordNet CSV fallback data (noun/verb/adj/adv.csv) for builds
   without the raw distribution.
 - **Legacy/tools**: `fetch-definitions.js` + `definitions-cache.json` (an older

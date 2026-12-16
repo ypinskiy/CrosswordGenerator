@@ -14,6 +14,9 @@ build/WordNet-3.0.tar.gz
 # Legacy fetch cache (fetch-definitions.js — superseded by the WordNet build)
 build/definitions-cache.json
 
+# Downloaded frequency-source cache (fetch-frequency.js)
+build/frequency-cache/
+
 # OS / editor cruft
 .DS_Store
 Thumbs.db
