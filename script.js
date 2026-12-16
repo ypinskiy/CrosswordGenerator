@@ -706,7 +706,7 @@ async function generate() {
     const budgetMs = budgetSec * 1000;
     const difficulty = +($("difficulty") ? $("difficulty").value : 1);
     const pool = Lattice.poolForLevel(difficulty) || [];
-    const difficultyNames = ["Easy", "Harder", "Hardest"];
+    const difficultyNames = ["Easy", "Medium", "Hardest"];
     console.log("[crossword] generating " + size + "×" + size + " | difficulty " +
       (difficultyNames[difficulty] || difficulty) + " | pool " + pool.length +
       " words | build timeout " + budgetSec + "s");
@@ -914,16 +914,16 @@ $("toggleAnswersBtn").addEventListener("click", () => {
 });
 $("showAnswers").addEventListener("change", applyAnswerVisibility);
 
-// Difficulty slider: keep the Easy/Harder/Hardest labels in sync with the
+// Difficulty slider: keep the Easy/Medium/Hardest labels in sync with the
 // thumb position and expose the selection to assistive tech.
 (function initDifficultySlider() {
   const slider = $("difficulty");
   const scale = $("difficultyScale");
   if (!slider || !scale) return;
-  const labels = ["Easy", "Harder", "Hardest"];
+  const labels = ["Easy", "Medium", "Hardest"];
   const sync = () => {
     const v = +slider.value;
-    slider.setAttribute("aria-valuetext", labels[v] || "Harder");
+    slider.setAttribute("aria-valuetext", labels[v] || "Medium");
     for (const span of scale.children) {
       span.classList.toggle("active", +span.getAttribute("data-v") === v);
     }
